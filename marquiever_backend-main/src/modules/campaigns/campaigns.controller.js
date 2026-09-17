@@ -567,6 +567,25 @@ export const applyToCampaign = catchAsync(async (req, res) => {
             deadline: campaign.deadline,
             revisionsAllowed: INCLUDED_REVISIONS,
         },
+        /*
+          The campaign's dates are copied onto the deal rather than read through
+          the reference. A campaign closes, is edited, or is deleted; the
+          collaboration it produced still has to be able to answer "what was
+          agreed" years later, and a deal whose timeline is a join against a
+          moving record cannot. The same reason `terms.amount` is a copy of the
+          budget rather than a pointer at it.
+        */
+        schedule: {
+            campaignStart: campaign.schedule?.campaignStart ?? null,
+            applicationDeadline: campaign.schedule?.applicationDeadline ?? null,
+            selectionDeadline: campaign.schedule?.selectionDeadline ?? null,
+            collaborationStart: campaign.schedule?.collaborationStart ?? null,
+            reviewWindowDays: campaign.schedule?.reviewWindowDays ?? null,
+            // A campaign states an absolute deliverable date, so a deal born
+            // from one starts fixed. A relative deadline is agreed in
+            // negotiation, which is where the mode can still be changed.
+            deadlineMode: 'fixed',
+        },
         escrow: { amount: budget },
         timeline: [{
             from: null, to: 'invitation', by: req.auth.sub, byRole: 'creator',

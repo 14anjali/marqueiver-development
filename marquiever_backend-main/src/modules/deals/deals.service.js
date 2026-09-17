@@ -9,6 +9,7 @@ import {
 } from '../../services/commission.service.js';
 import { allDeliverablesApproved, outstandingDeliverables } from './deliverables.service.js';
 import { ApiError } from '../../utils/apiError.js';
+import { resolveDeadlineOnStart, isLateAt, deliveryStatus } from './timeline.service.js';
 import * as cashfree from '../../services/cashfree.service.js';
 import { notify, dealPayload } from '../notifications/notifications.service.js';
 import { templates } from '../notifications/notification.templates.js';
@@ -75,6 +76,21 @@ function applyStateFields(deal, p) {
         note: p.note,
         at: new Date(),
     });
+    /*
+      The last milestone, stamped where the state actually changes.
+
+      `completedAt` is separate from `updatedAt` because `updatedAt` moves every
+      time anything on the document is touched — a review written a week later,
+      a payout record attached — and the timeline needs the date the
+      collaboration finished, not the date the row was last written.
+    */
+    if (p.to === 'completed') {
+        deal.schedule = deal.schedule ?? {};
+        if (!deal.schedule.completedAt) deal.schedule.completedAt = new Date();
+        deal.delivery = deal.delivery ?? {};
+        deal.delivery.status = 'delivered';
+    }
+
     // Policy 7.2 — declining a brief is not a cancellation, so both are
     // recorded, separately, with the reason visible to both parties.
     if (p.to === 'declined' || p.to === 'cancelled') {
@@ -609,6 +625,22 @@ export async function confirmEscrowFunded(dealId) {
     if (deal.state === 'in_progress' || deal.escrow.funded) return deal;
     if (deal.state !== 'escrow_pending')
         throw ApiError.unprocessable(`Deal is ${deal.state}, not awaiting escrow`);
+
+    /*
+      The collaboration starts here and nowhere else.
+
+      This is the only path to `in_progress`, so it is the only honest place to
+      stamp when work actually began — and therefore the only place a deadline
+      of "N days after we start" can become a date. Doing it at activation
+      rather than on every read means everything downstream (reminders, the late
+      marker, change requests) reads one ordinary absolute date and needs to
+      know nothing about deadline modes.
+
+      It also sets `schedule.lockedAt`, which is what makes the agreed dates
+      stop being editable by one side.
+    */
+    resolveDeadlineOnStart(deal, new Date());
+    await deal.save();
 
     return transitionDeal({
         dealId,

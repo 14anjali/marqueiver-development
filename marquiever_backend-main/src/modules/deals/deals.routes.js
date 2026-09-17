@@ -61,4 +61,17 @@ router.post('/:id/change-requests/:requestId/withdraw', c.withdrawChangeRequest)
 router.post('/:id/change-requests/:requestId/payment-session',
     requireRole('brand'), requireCompliance, c.startChangeRequestPayment);
 
+/* ── Collaboration timeline ────────────────────────────────────────────────
+ * The read is open to both parties and to admin. Reporting a delay is the
+ * creator's; answering one is the brand's, or an admin's when it was disputed.
+ *
+ * There is deliberately no route here that sets a deadline. After the
+ * collaboration starts the date moves only through an accepted change request —
+ * the routes for that are directly above, and `timeline.service.js` holds the
+ * guard that makes them the only way.
+ */
+router.get('/:id/timeline', c.getTimeline);
+router.post('/:id/delays', requireRole('creator'), requireCompliance, validate(c.delayClaimSchema), c.reportDelay);
+router.post('/:id/delays/:claimId/respond', requireCompliance, validate(c.reviewDelaySchema), c.respondToDelay);
+
 export default router;

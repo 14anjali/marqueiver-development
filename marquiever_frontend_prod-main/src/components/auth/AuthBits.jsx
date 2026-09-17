@@ -182,18 +182,40 @@ export function Field({
   );
 }
 
-/** Checkbox that looks like a control rather than a browser default. */
+/**
+ * Checkbox that looks like a control rather than a browser default.
+ *
+ * The real `<input>` is `sr-only` so the box can be drawn, which used to mean a
+ * keyboard user tabbing to the policy agreement saw *nothing at all* — the
+ * browser's focus ring goes to the hidden input, and the visible box had no
+ * focus styling of its own. On the signup form that is the last control before
+ * "Create account", so the only way to tell it was focused was to press space
+ * and watch. The input is now a `peer` and the drawn box carries the ring; the
+ * box is also `bg-white` rather than transparent, so it reads as a control on
+ * the tinted panel the consent block sits in.
+ */
 export function Checkbox({ id, checked, onChange, children, invalid }) {
   return (
     <label htmlFor={id} className="flex items-start gap-3 cursor-pointer group">
+      {/* Before the box, not after it: `peer-*` only reaches later siblings. */}
+      <input
+        id={id}
+        type="checkbox"
+        checked={checked}
+        onChange={(e) => onChange(e.target.checked)}
+        aria-invalid={invalid || undefined}
+        className="peer sr-only"
+      />
       <span
         className={`mt-0.5 w-5 h-5 rounded-md border flex items-center justify-center shrink-0
                     transition-all duration-150
+                    peer-focus-visible:ring-2 peer-focus-visible:ring-brand-200
+                    peer-focus-visible:ring-offset-2 peer-focus-visible:ring-offset-white
                     ${checked
                       ? 'bg-brand-600 border-brand-600 scale-100'
                       : invalid
-                        ? 'border-rose-400 group-hover:border-rose-500'
-                        : 'border-line group-hover:border-brand-400'}`}
+                        ? 'bg-white border-rose-400 group-hover:border-rose-500'
+                        : 'bg-white border-line group-hover:border-brand-400'}`}
         aria-hidden="true"
       >
         <svg
@@ -204,14 +226,6 @@ export function Checkbox({ id, checked, onChange, children, invalid }) {
           <path d="M20 6 9 17l-5-5" />
         </svg>
       </span>
-      <input
-        id={id}
-        type="checkbox"
-        checked={checked}
-        onChange={(e) => onChange(e.target.checked)}
-        aria-invalid={invalid || undefined}
-        className="sr-only"
-      />
       <span className="text-sm text-ink-soft leading-relaxed">{children}</span>
     </label>
   );

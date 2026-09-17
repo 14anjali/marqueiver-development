@@ -73,3 +73,10 @@ export const ShieldCheck = (p) => <S {...p}><path d="M12 2 4 5v6c0 5 3.5 9 8 11 
 
 // Escrow / locked-terms marker. Used wherever money is held.
 export const Lock = (p) => <S {...p}><rect x="4" y="10" width="16" height="10" rx="2" /><path d="M8 10V7a4 4 0 0 1 8 0v3" /></S>;
+/** Four-point spark. Used where the meaning is "a judgement, not a filter". */
+export const Sparkle = (p) => (
+  <S {...p}>
+    <path d="M12 3.2 13.7 9l5.8 1.7-5.8 1.7L12 18.2l-1.7-5.8L4.5 10.7 10.3 9z" />
+    <path d="M18.5 3.5v3M20 5h-3" />
+  </S>
+);

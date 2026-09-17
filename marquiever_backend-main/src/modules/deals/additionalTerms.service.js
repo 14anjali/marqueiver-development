@@ -1,5 +1,6 @@
 import { Deal, Transaction } from '../../models/index.js';
 import { ApiError } from '../../utils/apiError.js';
+import { assertDeadlineChangeAllowed } from './timeline.service.js';
 import { notify, dealPayload } from '../notifications/notifications.service.js';
 import { currentCommissionPct, computeCollaborationMoney } from '../../services/commission.service.js';
 import * as cashfree from '../../services/cashfree.service.js';
@@ -215,7 +216,20 @@ export async function fundAdditionalTerms({ dealId, actorId }) {
 
   // The agreed scope grows by exactly what was paid for.
   deal.terms.revisionsAllowed = (deal.terms.revisionsAllowed ?? 0) + revisionsAdded;
-  if (deal.additionalTerms.deadline) deal.terms.deadline = deal.additionalTerms.deadline;
+  /*
+    Policy 5.5 option B — a paid further revision may carry a new date, and this
+    is the other mutually-agreed path to it: the creator accepted the terms and
+    the brand has now funded them, so both sides have committed. The guard is
+    called with the same exemption the change-request path uses, so if a future
+    caller reaches here without that agreement it trips rather than slipping
+    a one-sided date past the lock.
+  */
+  if (deal.additionalTerms.deadline) {
+    assertDeadlineChangeAllowed(deal, { viaChangeRequest: true });
+    deal.terms.deadline = deal.additionalTerms.deadline;
+    if (deal.schedule) deal.schedule.deadlineMode = 'fixed';
+    if (deal.delivery) deal.delivery.extensionDays = 0;
+  }
   if (deal.additionalTerms.scopeNote) {
     deal.terms.deliverables = `${deal.terms.deliverables}\n\nAdditional (paid): ${deal.additionalTerms.scopeNote}`.trim();
   }

@@ -14,12 +14,29 @@ import { env } from '../config/env.js';
  * user to the right screen instead of showing a generic error.
  */
 
-/** Policy 1.3 — "You must be at least 18 years old to use the Platform." */
+/**
+ * Policy 1.3 — "You must be at least 18 years old to use the Platform."
+ *
+ * Creators only, because creators are the only accounts that hold a date of
+ * birth. Date of birth was removed from brand signup — a brand account is a
+ * company — so a brand has neither `dob` nor `ageDeclared18Plus`, and this gate
+ * would have refused every brand action that goes through `requireCompliance`:
+ * sending an invitation, countering terms, funding escrow, approving work. The
+ * whole brand side of the product, 403 `AGE_DECLARATION_REQUIRED`, with no
+ * screen able to clear it.
+ *
+ * NOTE — this is a deliberate narrowing of Policy 1.3, agreed with the product
+ * owner when date of birth was dropped for brands. The clause is not enforced
+ * against brand accounts by the Platform any more; it is carried by the Brand
+ * Policy the signatory accepts at signup. If that is ever to be enforced in
+ * code again, the brand form has to collect something first — this gate cannot
+ * check a field that is not gathered.
+ */
 export async function requireAdult(req, res, next) {
     try {
         const user = await User.findById(req.auth.sub).select('dob ageDeclared18Plus role');
         if (!user) return next(ApiError.unauthorized());
-        if (user.role === 'admin') return next();
+        if (user.role === 'admin' || user.role === 'brand') return next();
 
         if (!user.dob || !user.ageDeclared18Plus)
             return next(new ApiError(403, 'AGE_DECLARATION_REQUIRED',

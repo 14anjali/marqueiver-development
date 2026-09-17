@@ -170,6 +170,171 @@ const dealSchema = new Schema({
     },
     exclusivity: { type: String, default: '' },
 
+    /**
+     * ── The collaboration timeline ───────────────────────────────────────────
+     *
+     * Named `schedule`, not `timeline`: `timeline` further down this schema is
+     * already the state-transition log, and two things called the same thing in
+     * one document is how a query ends up reading the wrong one.
+     *
+     * The seven milestones a collaboration is measured against. The first four
+     * are copied from the campaign when the deal is created, because they are
+     * the campaign's promises and a deal that outlives its campaign must still
+     * be able to answer "what was agreed". `collaborationStartedAt` is the only
+     * one the platform observes rather than plans — it is stamped when escrow
+     * funds and the deal goes `in_progress`, which is the moment work may begin.
+     *
+     * ── The deliverable deadline has two shapes ──────────────────────────────
+     *
+     *   fixed     an absolute date, agreed up front
+     *   relative  N days after the collaboration actually starts
+     *
+     * `relative` exists because "14 days to deliver" is the deal most creators
+     * actually agree to, and a fixed date signed three weeks before escrow
+     * clears quietly turns into "you have four days". But nothing downstream
+     * should have to know which shape was used: reminders, the late marker and
+     * the change-request flow all read `terms.deadline`. So a relative deadline
+     * is **resolved into `terms.deadline` at the moment the collaboration
+     * starts**, once, and from then on the deal has an ordinary absolute
+     * deadline like any other. Before that moment `terms.deadline` is genuinely
+     * empty, which is the truth — the date is not knowable yet.
+     */
+    schedule: {
+        campaignStart: Date,
+        applicationDeadline: Date,
+        selectionDeadline: Date,
+        /** The planned start. `collaborationStartedAt` is when it really began. */
+        collaborationStart: Date,
+        collaborationStartedAt: Date,
+
+        deadlineMode: { type: String, enum: ['fixed', 'relative'], default: 'fixed' },
+        /** Only meaningful when `deadlineMode` is 'relative'. */
+        deadlineDaysAfterStart: { type: Number, default: null },
+        /** Set when a relative deadline is turned into a date, so it happens once. */
+        deadlineResolvedAt: Date,
+
+        /** Days the brand gets to approve or request revisions (Policy 5.3). */
+        reviewWindowDays: { type: Number, default: null },
+        completedAt: Date,
+
+        /**
+         * When the agreed dates stopped being editable by one side.
+         *
+         * Set at collaboration start. After this, `terms.deadline` may only move
+         * through an accepted change request — see `timeline.service.js`, which
+         * holds the guard, and `changeRequest.service.js`, which is the only
+         * mechanism. A deadline one party can move after work has begun is not
+         * an agreement, it is an instruction.
+         */
+        lockedAt: Date,
+
+        /**
+         * Which reminders have already gone out, as stable keys.
+         *
+         * The same shape as `reviewRemindersSent` and for the same reason: the
+         * scheduler is idempotent and database-driven, so a restart mid-window
+         * cannot send "3 days left" twice.
+         */
+        remindersSent: { type: [String], default: [] },
+    },
+
+    /**
+     * Where delivery stands against the deadline.
+     *
+     * `overdue` is deliberately **not** a deal state. The state machine tracks
+     * what has happened to the agreement — invited, accepted, funded, submitted,
+     * completed — and being late is not one of those; it is a property of
+     * `in_progress`. Adding a thirteenth state would mean every transition
+     * table, guard and gate in the system had to learn about lateness in order
+     * to keep working, and a creator who submits two days late would have to
+     * pass through a state nobody designed a way out of.
+     *
+     * Policy 11 already settles what lateness does: a late submission is
+     * accepted and marked, not blocked. This records the marker.
+     */
+    delivery: {
+        status: {
+            type: String,
+            enum: ['not_started', 'on_track', 'due_soon', 'overdue', 'delivered'],
+            default: 'not_started',
+        },
+        /** First time the sweep saw this deal past its effective deadline. */
+        overdueAt: Date,
+        /**
+         * Days of verified brand-caused delay, totalled.
+         *
+         * Added to the agreed deadline to produce the *effective* deadline, which
+         * is what overdue and the late marker are measured against. The agreed
+         * `terms.deadline` is NOT rewritten — the same discipline as
+         * `terms.amount` against `escrow.amount`: what the two sides signed stays
+         * readable, and the allowance sits beside it where it can be explained.
+         * Moving the agreed date needs both parties, and that is a change
+         * request.
+         */
+        extensionDays: { type: Number, default: 0 },
+    },
+
+    /**
+     * Brand-caused delay claims.
+     *
+     * A creator cannot deliver on time if the product arrives late, the brief is
+     * never clarified, or feedback sits unanswered for a week. Policy 11's late
+     * marker would otherwise land on the creator for time they did not lose.
+     *
+     * **Only a verified claim counts.** A self-declared delay that moved the
+     * deadline on the creator's word alone would be an unlimited extension
+     * button, so `days` is applied to `delivery.extensionDays` at verification
+     * and nowhere else. Two things verify a claim, and both are somebody
+     * accepting responsibility rather than a timer expiring:
+     *
+     *   accepted  the brand agrees it happened — they are admitting it
+     *   upheld    an admin decided for the creator, after the brand disputed
+     *
+     * "Verified" in the requirement means either of those two. It is not a
+     * status of its own here, and the word is deliberately not used as one:
+     * `'verified'` is a payment state elsewhere in this system, and a
+     * payment-integrity gate asserts that string never appears in the deals
+     * controller. A delay claim borrowing the word would have made that gate
+     * fire on something harmless, and a gate that cries wolf gets relaxed.
+     *
+     * `disputed` is a real outcome, not a dead end: it is what sends the claim
+     * to an admin. Nothing here auto-accepts on silence, because silence from
+     * the brand is exactly the failure mode several of these claims describe.
+     */
+    delays: {
+        type: [{
+            kind: {
+                type: String,
+                enum: ['late_product', 'late_approval', 'late_feedback',
+                    'late_clarification', 'delayed_information', 'other'],
+                required: true,
+            },
+            /** Mandatory — a claim nobody can evaluate cannot be verified. */
+            description: { type: String, required: true },
+            /** The window the creator says they lost. */
+            from: { type: Date, required: true },
+            to: Date,
+            /** Whole days, computed from the window and capped at review time. */
+            days: { type: Number, default: 0 },
+            evidence: { type: [String], default: [] },
+
+            raisedBy: { type: Schema.Types.ObjectId, ref: 'User' },
+            raisedAt: { type: Date, default: Date.now },
+
+            status: {
+                type: String,
+                enum: ['pending', 'accepted', 'disputed', 'upheld', 'rejected'],
+                default: 'pending',
+            },
+            respondedBy: { type: Schema.Types.ObjectId, ref: 'User' },
+            respondedAt: Date,
+            responseNote: String,
+            /** Set when the days were added, so they cannot be added twice. */
+            appliedAt: Date,
+        }],
+        default: [],
+    },
+
     /** Policy 5.3 — the 7-day review window, set on submission. */
     reviewDeadline: Date,
     /** Which review reminders have gone out, so a restart cannot resend. */

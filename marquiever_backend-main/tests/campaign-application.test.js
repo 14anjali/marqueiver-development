@@ -310,14 +310,33 @@ test('a finished application does not move again', () => {
 
 test('every status change is recorded, with who made it', () => {
     const controller = code('modules/campaigns/campaigns.controller.js');
+
+    /**
+     * Sliced to the end of each handler rather than to a fixed character count.
+     *
+     * This read `body.slice(0, 2600)`, and the history push in `applyToCampaign`
+     * sat at offset 2379 — inside the window by 221 characters. Adding six lines
+     * anywhere above it moved the assertion out of range and the test failed on a
+     * handler that still did exactly what it was asked to. A window that is
+     * "roughly one handler" fails for the wrong reason in one direction and reads
+     * into the *next* handler in the other, which is the more dangerous half: an
+     * assertion satisfied by code that belongs to something else.
+     */
+    const handlerBody = (start) => {
+        const from = controller.indexOf(start);
+        assert.ok(from > -1, `${start} not found`);
+        const next = controller.indexOf('\nexport const', from + start.length);
+        return controller.slice(from, next === -1 ? undefined : next);
+    };
+
     for (const [handler, role] of [
         ['export const applyToCampaign', "byRole: 'creator'"],
         ['export const decideApplicant =', "byRole: 'brand'"],
         ['export const withdrawApplication =', "byRole: 'creator'"],
     ]) {
-        const body = controller.slice(controller.indexOf(handler));
-        assert.match(body.slice(0, 2600), /history/, `${handler} must record history`);
-        assert.match(body.slice(0, 2600), new RegExp(role.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+        const body = handlerBody(handler);
+        assert.match(body, /history/, `${handler} must record history`);
+        assert.match(body, new RegExp(role.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
     }
 });
 

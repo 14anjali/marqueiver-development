@@ -43,7 +43,7 @@ export const LIFECYCLE = [
     state: null,
     actor: 'Brand',
     chat: false,
-    body: 'A brand searches creators by category, audience size, engagement, location and rate. Creators are ranked on real connected-account data, not self-reported numbers.',
+    body: 'Find creators by category, audience, location, language, budget and more.',
   },
   {
     n: 2,
@@ -51,7 +51,7 @@ export const LIFECYCLE = [
     state: 'invitation',
     actor: 'Brand',
     chat: false,
-    body: 'The brand sends a collaboration request with a proposed budget, deliverables and deadline. The creator sees the real request in their deals list.',
+    body: 'Send a campaign brief and collaboration request to selected creators.',
   },
   {
     n: 3,
@@ -59,7 +59,7 @@ export const LIFECYCLE = [
     state: 'negotiation',
     actor: 'Both',
     chat: false,
-    body: 'Either side can counter with revised terms. Every offer is kept — amount, deliverables and deadline are versioned, so nothing is quietly overwritten.',
+    body: 'Discuss deliverables, timelines and budget before confirming the collaboration.',
   },
   {
     n: 4,
@@ -67,19 +67,20 @@ export const LIFECYCLE = [
     state: 'accepted',
     actor: 'Creator',
     chat: false,
-    body: 'Accepting an offer locks the terms of that specific version. Both parties are looking at the same numbers before any money moves.',
+    body: 'Both sides confirm the final campaign terms before work begins.',
   },
   {
     n: 5,
-    stage: 'Fund escrow',
+    stage: 'Fund collaboration',
     state: 'escrow_pending',
     actor: 'Brand',
+    money: true,
     // Messaging is NOT open here. `messaging.policy.js` allows chat only from
     // `in_progress` onward — while a deal is awaiting payment the parties are
     // still limited to structured offers. This said `true`, which advertised a
     // rule the product does not implement.
     chat: false,
-    body: 'The brand funds the agreed amount into escrow. The creator can see the money is committed before starting work, and the brand keeps it until the work is approved.',
+    body: 'The agreed campaign payment is secured before the collaboration begins.',
   },
   {
     n: 6,
@@ -87,7 +88,7 @@ export const LIFECYCLE = [
     state: 'in_progress',
     actor: 'Creator',
     chat: true,
-    body: 'Work begins and the campaign chat opens. Messages are tied to this campaign, so context never gets lost in a general inbox.',
+    body: 'Work begins and both sides stay connected through the campaign.',
   },
   {
     n: 7,
@@ -95,7 +96,7 @@ export const LIFECYCLE = [
     state: 'submitted',
     actor: 'Creator',
     chat: true,
-    body: 'The creator submits the agreed deliverables against the terms that were accepted, not against a moving target.',
+    body: 'Submit the agreed campaign deliverables for review.',
   },
   {
     n: 8,
@@ -110,8 +111,9 @@ export const LIFECYCLE = [
     stage: 'Payout',
     state: 'completed',
     actor: 'System',
+    money: true,
     chat: true,
-    body: 'Approval releases the escrowed amount to the creator. The payout is tied to the approval event, so there is no separate invoice to chase.',
+    body: 'Payment is released according to the agreed campaign and approval terms.',
   },
   {
     n: 10,
@@ -119,7 +121,7 @@ export const LIFECYCLE = [
     state: 'completed',
     actor: 'Both',
     chat: true,
-    body: 'Both sides review each other. Reviews only come from completed campaigns, which is what keeps ratings on the platform meaningful.',
+    body: 'Both sides can review the completed collaboration.',
   },
 ];
 
@@ -217,5 +219,103 @@ export const FAQ = [
   {
     q: 'What happens if the work is not what was agreed?',
     a: 'A brand can send deliverables back with revision notes against the agreed terms. If the two sides cannot resolve it, either can raise a dispute and the Marqueiver team reviews the campaign record and the escrowed amount.',
+  },
+];
+
+/**
+ * The five pillars — the shape of the product, before any of the detail.
+ *
+ * These replace the platform figures that used to sit under the hero. That band
+ * counted real rows (`GET /api/platform/stats`), which is why it was honest and
+ * also why it had to go: on a young marketplace it read "4 creators · 0
+ * campaigns · ₹0 paid out". Numbers that true are worse than no numbers at all
+ * in the first screen after the headline, and inventing better ones was never an
+ * option. Five pillars say what the platform is for, which does not depend on
+ * how many people have joined yet.
+ *
+ * Headings and bodies are the brief's, verbatim.
+ */
+export const PILLARS = [
+  {
+    n: '01',
+    icon: 'Search',
+    title: 'Discover',
+    body: 'Find creators that actually fit your brand and campaign.',
+  },
+  {
+    n: '02',
+    icon: 'Sparkle',
+    title: 'Match',
+    body: 'Go beyond reach and find creators who truly fit your brand.',
+  },
+  {
+    n: '03',
+    icon: 'ShieldCheck',
+    title: 'Trust',
+    body: "Know who you're partnering with before you make the decision.",
+  },
+  {
+    n: '04',
+    icon: 'Handshake',
+    title: 'Collaborate',
+    body: 'Turn the right match into a seamless creator partnership.',
+  },
+  {
+    n: '05',
+    icon: 'BarChart',
+    title: 'Measure',
+    body: 'Know what worked and understand the impact of every collaboration.',
+  },
+];
+
+/**
+ * The intelligence section.
+ *
+ * ── Read this before editing ────────────────────────────────────────────────
+ *
+ * This copy is the brief's, verbatim, and it describes capability the codebase
+ * does not have. That is a deliberate, recorded decision by the product owner,
+ * not an oversight, and it is written down here so nobody later reads it as a
+ * description of the system:
+ *
+ *   - `discovery.controller.js` is a Mongo filter plus a sort on
+ *     `totalAudience`, `avgEngagement` or `minRate`. The `relevance` sort is
+ *     follower count. There is no ranking model.
+ *   - The AI compatibility score and the AI profile analysis were both removed
+ *     on purpose — see the comments in `discovery.controller.js` and
+ *     `users.controller.js`, which cite scope §1/§20, "AI integration is out of
+ *     scope".
+ *   - There is no rate guidance feature, and no AI dependency in the server's
+ *     `package.json`. `env.aiProvider` is a string that is logged at startup and
+ *     read by nothing.
+ *
+ * So: this is forward-looking marketing copy. If anyone is asked to "wire this
+ * up", the honest answer is that there is nothing behind it yet.
+ */
+export const INTELLIGENCE = [
+  {
+    icon: 'Search',
+    title: 'Find better.',
+    body: 'AI helps surface creators relevant to your brand, niche, and campaign.',
+  },
+  {
+    icon: 'Users',
+    title: 'Understand better.',
+    body: 'Get a clearer picture of content, audience, tone, fit and performance.',
+  },
+  {
+    icon: 'Sparkle',
+    title: 'Decide better.',
+    body: 'Use AI-powered insights and rate guidance to make more informed collaboration decisions.',
+  },
+  {
+    icon: 'Star',
+    title: 'Get discovered better.',
+    body: 'AI turns your content, strengths and creator profile into clear insights — helping the right brands understand what you bring to the table and discover you for relevant collaborations.',
+  },
+  {
+    icon: 'Handshake',
+    title: 'Achieve better.',
+    body: 'Bring the right creators and brands together for more meaningful campaigns.',
   },
 ];

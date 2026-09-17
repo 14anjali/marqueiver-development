@@ -207,8 +207,13 @@ body {
   .auth-field-icon  { @apply absolute left-4 top-1/2 -translate-y-1/2 text-muted pointer-events-none; }
 
   /* ── OTP boxes ─────────────────────────────────────────────────────────── */
+  /* Fluid rather than fixed. Six boxes at 44px plus five 8px gaps is 292px, and
+     the OTP now also appears inside the onboarding card, where the available
+     width is about 270px on a 390px phone — the last box was clipped by the card
+     edge. `flex-1` with a max keeps the familiar size wherever there is room and
+     shrinks only where there is not. */
   .otp-box {
-    @apply w-11 h-14 sm:w-12 sm:h-16 rounded-xl2 border border-line bg-white
+    @apply flex-1 min-w-0 max-w-[3rem] h-14 sm:h-16 rounded-xl2 border border-line bg-white
            text-center text-2xl font-display font-extrabold text-ink tnum
            transition-all duration-150
            focus:outline-none focus:border-brand-500 focus:ring-4 focus:ring-brand-100;
@@ -409,7 +414,11 @@ body {
   }
 
   /* Dark-ground equivalents. */
-  .liquid-pane-ink { background: rgba(27,17,48,.72); @apply rounded-xl3 border border-white/12; }
+  /* `border-white/12` was here, and 12 is not one of Tailwind's opacity steps.
+     `@apply` on a class that does not exist is a hard build error — it only
+     stayed hidden because nothing had ever used `.liquid-pane-ink`. The pillars
+     section is its first caller, and the build failed the moment it did. */
+  .liquid-pane-ink { background: rgba(27,17,48,.72); @apply rounded-xl3 border border-white/10; }
   .liquid-tile-ink { background: rgba(27,17,48,.55); @apply rounded-xl2 border border-white/10; }
   @supports (backdrop-filter: blur(1px)) {
     .liquid-pane-ink { background: rgba(27,17,48,.46); backdrop-filter: blur(24px) saturate(160%); }

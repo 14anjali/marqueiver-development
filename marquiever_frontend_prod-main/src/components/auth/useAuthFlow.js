@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { api } from '../../lib/api';
 
 /**
@@ -25,37 +25,63 @@ export function useOtpFlow({ purpose }) {
   const [error, setError] = useState(null);
   const [codeState, setCodeState] = useState('idle');  // idle | error | ok
 
+  const [attemptsLeft, setAttemptsLeft] = useState(null);
 
-const timer = useRef(null);
+  /**
+   * The countdown runs off a deadline, not off its own previous value.
+   *
+   * It used to be a `setTimeout` chain that decremented `cooldown`, with
+   * `startCooldown` clearing that timer before setting the new value. Two things
+   * went wrong with that, and together they are the "the timer just sits at 20"
+   * report:
+   *
+   *  1. **Setting the same number froze it.** `startCooldown(20)` cleared the
+   *     pending tick and then called `setCooldown(20)` while `cooldown` was
+   *     already 20. React bails out of a re-render when the state is unchanged,
+   *     so the effect never re-ran — the timer was dead and nothing restarted
+   *     it. A double-tapped "Send code", or a throttled send answering with the
+   *     same `retryAfterSeconds`, lands exactly there, and the user is left
+   *     looking at a number that will never move and a Resend that never
+   *     returns.
+   *  2. **A backgrounded tab drifted.** Browsers clamp timers in hidden tabs to
+   *     about once a minute, so a chain of one-second steps loses most of them;
+   *     the user comes back to a countdown that is a minute behind the server's.
+   *
+   * A deadline plus a plain interval that recomputes the remainder has neither
+   * property: nothing outside the effect touches the timer, so it cannot be left
+   * cleared, and every tick reads the clock, so returning to the tab shows the
+   * truth. The deadline itself still comes from the server's
+   * `resendAvailableInSeconds` — the client never invents a cooldown.
+   */
+  const [cooldownUntil, setCooldownUntil] = useState(0);   // epoch ms, 0 = none
 
-const startCooldown = useCallback((seconds) => {
-  clearInterval(timer.current);
-  setCooldown(Math.max(0, Number(seconds) || 0));
-}, []);
+  const startCooldown = useCallback((seconds) => {
+    const s = Math.max(0, Math.ceil(Number(seconds) || 0));
+    setCooldownUntil(s > 0 ? Date.now() + s * 1000 : 0);
+    setCooldown(s);
+  }, []);
 
-useEffect(() => {
-  if (cooldown <= 0) {
-    clearInterval(timer.current);
-    timer.current = null;
-    return;
-  }
+  useEffect(() => {
+    if (!cooldownUntil) { setCooldown(0); return undefined; }
 
-  timer.current = setTimeout(() => {
-    setCooldown((current) => Math.max(0, current - 1));
-  }, 1000);
+    const tick = () => {
+      const left = Math.max(0, Math.ceil((cooldownUntil - Date.now()) / 1000));
+      setCooldown(left);
+      if (left === 0) setCooldownUntil(0);
+    };
 
-  return () => {
-    clearTimeout(timer.current);
-    timer.current = null;
-  };
-}, [cooldown]);
-
-
-  useEffect(() => () => clearInterval(timer.current), []);
+    tick();
+    // Faster than one second on purpose: a quarter-second poll keeps the
+    // displayed number within a tick of the real remainder after the tab has
+    // been throttled, and it costs nothing — the work is one subtraction.
+    const id = setInterval(tick, 250);
+    return () => clearInterval(id);
+  }, [cooldownUntil]);
 
   const send = useCallback(async (ch, value, { resend = false } = {}) => {
     setSending(true);
     setError(null);
+    setAttemptsLeft(null);
     if (resend) { setCode(''); setCodeState('idle'); }
     try {
       const fn = ch === 'phone'
@@ -74,6 +100,11 @@ useEffect(() => {
       setError(err);
       // A throttled request tells us exactly how long to wait — use it rather
       // than leaving the button live and inviting another refusal.
+      //
+      // Anything else (a network drop, a 500, an unreadable body) must NOT set
+      // a cooldown: a failure that sent no message has to leave the button
+      // pressable, or a flaky connection strands the user on a screen whose
+      // only action is disabled.
       if (err.detail?.details?.retryAfterSeconds) startCooldown(err.detail.details.retryAfterSeconds);
       return null;
     } finally {
@@ -87,27 +118,53 @@ useEffect(() => {
     try {
       const { data } = await api.verifyOtp(channel, identifier, value);
       setCodeState('ok');
+      setAttemptsLeft(null);
       return data;
     } catch (err) {
       setError(err);
       setCodeState('error');
+
+      const failure = err.detail?.code;
+
+      // "That code is not correct" carries how many tries are left. Showing it
+      // is the difference between a user retyping calmly and a user burning the
+      // last attempt on a guess.
+      setAttemptsLeft(err.detail?.details?.attemptsRemaining ?? null);
+
       // An expired or exhausted code is not a typo — clear it so the user is not
       // staring at six digits that can never work.
-      if (['OTP_EXPIRED', 'OTP_NOT_FOUND', 'OTP_TOO_MANY_ATTEMPTS', 'OTP_LOCKED']
-        .includes(err.detail?.code)) setCode('');
+      if (['OTP_EXPIRED', 'OTP_NOT_FOUND', 'OTP_TOO_MANY_ATTEMPTS', 'OTP_LOCKED'].includes(failure)) {
+        setCode('');
+      }
+
+      /**
+       * A dead code with a live cooldown is the one state with no way out.
+       *
+       * The code has expired (five minutes) or the challenge is gone, so the
+       * only useful action is "send me another" — and that is precisely the
+       * button a leftover resend countdown disables. The send cooldown is
+       * shorter than the code's lifetime, so by the time a code can expire the
+       * server will accept a resend anyway; holding the button shut is the
+       * client being stricter than the API for no reason. Cleared, so the next
+       * screen the user sees has something they can press.
+       */
+      if (['OTP_EXPIRED', 'OTP_NOT_FOUND'].includes(failure)) startCooldown(0);
+
+      // A lockout says when it lifts. Honour it rather than offering a resend
+      // that is going to be refused.
+      if (err.detail?.details?.retryAfterSeconds) startCooldown(err.detail.details.retryAfterSeconds);
+
       return null;
     } finally {
       setVerifying(false);
     }
-  }, [channel, identifier, code]);
+  }, [channel, identifier, code, startCooldown]);
 
-const reset = useCallback(() => {
-  clearTimeout(timer.current);
-  timer.current = null;
-
+  const reset = useCallback(() => {
     setChannel(null); setIdentifier(''); setSentTo(''); setDevCode('');
-    setCode(''); setAccountExists(null); setCooldown(0);
-    setError(null); setCodeState('idle');
+    setCode(''); setAccountExists(null);
+    setCooldownUntil(0); setCooldown(0);
+    setError(null); setCodeState('idle'); setAttemptsLeft(null);
   }, []);
 
   // Typing again after a rejection clears the red state, so the boxes are not
@@ -119,8 +176,8 @@ const reset = useCallback(() => {
 
   return {
     channel, identifier, sentTo, devCode, code, accountExists,
-    cooldown, sending, verifying, error, codeState,
-    send, verify, reset, setCode: updateCode, setError,
+    cooldown, sending, verifying, error, codeState, attemptsLeft,
+    send, verify, reset, setCode: updateCode, setError, startCooldown,
   };
 }
 

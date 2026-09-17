@@ -10,7 +10,7 @@ import { AuthShell, AuthHeading } from '../../components/auth/AuthShell';
 import {
   AuthError, Field, DevCodeNote, WhatsAppMark, MailMark,
 } from '../../components/auth/AuthBits';
-import { OtpInput, ResendTimer } from '../../components/auth/OtpInput';
+import { OtpInput, ResendTimer, OtpAttempts } from '../../components/auth/OtpInput';
 import { PolicyConsent, PolicyConsentSkeleton } from '../../components/auth/PolicyConsent';
 import { useOtpFlow, useAuthConfig } from '../../components/auth/useAuthFlow';
 
@@ -347,6 +347,7 @@ export function VerifyChannelPage({ channel }) {
                   secondsLeft={otp.cooldown} busy={otp.sending || working}
                   onResend={() => otp.send(channel, otp.identifier, { resend: true })}
                 />
+                <OtpAttempts left={otp.attemptsLeft} />
                 <button
                   onClick={() => { otp.reset(); setStage('identify'); }}
                   disabled={working}

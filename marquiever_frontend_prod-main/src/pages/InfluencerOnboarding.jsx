@@ -6,6 +6,7 @@ import { Platform, Check, ChevRight, X, ShieldCheck, Verified } from '../compone
 import { Spinner, useToast, ErrorBlock } from '../lib/ui-state';
 import { Skeleton, SkeletonText, SuccessMark } from '../components/feedback';
 import { authStep, rise, withReducedMotion, usePrefersReducedMotion } from '../lib/motion';
+import { ContactVerify } from '../components/auth/ContactVerify';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
 
@@ -77,10 +78,11 @@ export default function InfluencerOnboarding() {
   const [loadError, setLoadError] = useState(null);
   const [busy, setBusy] = useState(false);
 
-  // Step 1 fields — never a name or a city; signup already has those.
+  // Step 1 fields — never a name or a city; signup already has those. The
+  // missing contact channel is not among them either: it is verified through
+  // ContactVerify and written to the account by /auth/link, not carried here.
   const [avatarUrl, setAvatarUrl] = useState('');
   const [bio, setBio] = useState('');
-  const [contact, setContact] = useState('');
   const [categories, setCategories] = useState([]);
   const [language, setLanguage] = useState('English');
   const [touched, setTouched] = useState(false);
@@ -139,9 +141,21 @@ export default function InfluencerOnboarding() {
 
   const bioOk = bio.trim().length >= BIO_MIN && bio.trim().length <= BIO_MAX;
   const categoriesOk = categories.length >= minCategories;
-  const contactOk = !asking || !contact.trim() || (asking === 'email'
-    ? /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(contact.trim())
-    : contact.replace(/\D/g, '').length >= 10);
+
+  /**
+   * The missing contact channel is required, and required *verified*.
+   *
+   * It used to be an optional free-text field saved straight onto the profile.
+   * That gave every creator account one proved identity and one typed string —
+   * and the string was usually the mobile number, which is the channel a brand
+   * uses to reach someone mid-campaign and the one a payout is traced through.
+   *
+   * `asking` is computed from the server's `needs`, and `needs.phone` is
+   * `!user.phone`. So a successful verify-and-link makes `asking` null on the
+   * next reload; there is nothing to track on the client, and nothing here can
+   * disagree with the account.
+   */
+  const contactOk = !asking;
   const step1Ok = bioOk && categoriesOk && contactOk;
 
   const toggleCategory = (c) =>
@@ -157,8 +171,6 @@ export default function InfluencerOnboarding() {
         bio: bio.trim(),
         categories,
         languages: [language],
-        ...(asking === 'email' && contact.trim() ? { contactEmail: contact.trim() } : {}),
-        ...(asking === 'phone' && contact.trim() ? { contactPhone: contact.trim() } : {}),
       });
       await load({ silent: true });
       setStep(2);
@@ -271,30 +283,27 @@ export default function InfluencerOnboarding() {
             </div>
 
             {asking && (
-              <div className="mt-5">
-                <label htmlFor="contact" className="field-label">
-                  {asking === 'email' ? 'Email address' : 'Mobile number'}
-                  <span className="ml-2 text-xs font-normal text-muted">Optional</span>
-                </label>
-                <input
-                  id="contact"
-                  type={asking === 'email' ? 'email' : 'tel'}
-                  inputMode={asking === 'email' ? 'email' : 'tel'}
-                  value={contact}
-                  onChange={(e) => setContact(e.target.value)}
-                  aria-invalid={touched && !contactOk}
-                  className="field"
-                  placeholder={asking === 'email' ? 'you@example.com' : '+91 90000 00000'}
-                />
-                {touched && !contactOk ? (
-                  <p className="field-error">
-                    {asking === 'email' ? 'Enter a valid email address.' : 'Enter a valid mobile number.'}
-                  </p>
-                ) : (
-                  <p className="mt-1.5 text-xs text-muted">
-                    Saved to your profile. To use it to sign in as well, verify it later from Settings.
+              <div className="mt-6">
+                {touched && (
+                  <p className="field-error mb-2">
+                    {asking === 'phone'
+                      ? 'A verified mobile number is required to finish setting up a creator account.'
+                      : 'A verified email address is required to finish setting up a creator account.'}
                   </p>
                 )}
+                <ContactVerify
+                  channel={asking}
+                  onVerified={async () => {
+                    // The server decides what is still missing. Reloading is what
+                    // makes `asking` fall away and the verified row appear in the
+                    // summary above — neither is inferred on the client.
+                    await load({ silent: true });
+                    toast.push(
+                      asking === 'phone' ? 'Mobile number verified' : 'Email address verified',
+                      'success',
+                    );
+                  }}
+                />
               </div>
             )}
 
@@ -369,7 +378,9 @@ function Stepper({ step }) {
         const n = i + 1;
         const done = step > n;
         return (
-          <div key={label} className="flex items-center gap-2.5 flex-1 min-w-0">
+          <div className={`flex items-center gap-2.5 min-w-0 ${
+            step === n ? 'flex-1' : 'flex-none sm:flex-1'}`} key={label}
+          >
             <span className={`w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold shrink-0
                               transition-colors ${
                                 done ? 'bg-jade-500 text-white'
@@ -378,7 +389,13 @@ function Stepper({ step }) {
             >
               {done ? <Check className="w-4 h-4" /> : n}
             </span>
-            <span className={`text-sm font-medium truncate ${step === n ? 'text-ink' : 'text-muted'}`}>
+            {/* Below `sm` there is room for one label, not two: both were
+                truncating to "Complete your p…" and "Connect an acco…", which
+                is a step name that says nothing. The step you are on keeps its
+                label; the other is a numbered circle, which is enough. */}
+            <span className={`text-sm font-medium truncate ${
+              step === n ? 'text-ink' : 'text-muted hidden sm:inline'}`}
+            >
               {label}
             </span>
             {i === 0 && <div className="flex-1 h-px bg-line hidden sm:block" />}

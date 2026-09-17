@@ -163,3 +163,157 @@ export function useLiquidPointer({ tilt = 6 } = {}) {
 }
 
 export { motion, useReducedMotion };
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   Redesign primitives
+
+   Added for the home page rebuild. Everything below obeys the same two rules as
+   the helpers above, plus one more that matters at this scale:
+
+     **Only `transform` and `opacity` are animated.** Those are the two
+     properties a browser can composite off the main thread. Animating `height`,
+     `top`, `filter` or a gradient's colour stops forces layout or paint on every
+     frame, and a landing page with four of those running at once drops frames on
+     exactly the mid-range Android phones most of this audience is holding.
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+/**
+ * A heading that assembles itself word by word.
+ *
+ * Split on words, never on characters. Per-character staggers look impressive in
+ * a demo and read as a ransom note in a sentence, and they destroy the text for
+ * a screen reader — which is why the whole phrase is also exposed as one
+ * `aria-label` here, with the animated copy hidden from assistive tech.
+ */
+export function WordReveal({
+  text, className = '', delay = 0, each = 0.055, as = 'span',
+}) {
+  const reduce = useReducedMotion();
+  const Tag = as;
+
+  if (reduce) return <Tag className={className}>{text}</Tag>;
+
+  return (
+    <Tag className={className} aria-label={text}>
+      {text.split(' ').map((word, i) => (
+        <span
+          key={`${word}-${i}`}
+          // The clip lives on a wrapper so the word can rise out of nothing.
+          // `inline-block` on both is what stops the mask eating the descenders.
+          className="inline-block overflow-hidden align-bottom"
+          aria-hidden="true"
+        >
+          <motion.span
+            className="inline-block"
+            initial={{ y: '110%' }}
+            animate={{ y: 0 }}
+            transition={{ duration: 0.75, ease: EASE, delay: delay + i * each }}
+          >
+            {word}
+            {/* A trailing space inside the animated span, so words keep their
+                gap without the parent needing white-space tricks. */}
+            {' '}
+          </motion.span>
+        </span>
+      ))}
+    </Tag>
+  );
+}
+
+/**
+ * A control that leans toward the pointer.
+ *
+ * The movement is capped at a few pixels and eased by a spring: enough to feel
+ * responsive, not enough to move the target out from under the cursor, which is
+ * the failure mode of every magnetic button that overdoes it. Pointer position
+ * is written to a motion value rather than React state, so a moving cursor costs
+ * no renders.
+ */
+export function Magnetic({ children, strength = 10, className = '' }) {
+  const ref = useRef(null);
+  const reduce = useReducedMotion();
+  const x = useSpring(0, { stiffness: 220, damping: 18, mass: 0.35 });
+  const y = useSpring(0, { stiffness: 220, damping: 18, mass: 0.35 });
+
+  if (reduce) return <span className={className}>{children}</span>;
+
+  const onMove = (e) => {
+    const el = ref.current;
+    if (!el || e.pointerType === 'touch') return;
+    const r = el.getBoundingClientRect();
+    x.set(((e.clientX - r.left) / r.width - 0.5) * strength * 2);
+    y.set(((e.clientY - r.top) / r.height - 0.5) * strength * 2);
+  };
+
+  const reset = () => { x.set(0); y.set(0); };
+
+  return (
+    <motion.span
+      ref={ref}
+      onPointerMove={onMove}
+      onPointerLeave={reset}
+      // Reset on blur too: a keyboard user tabbing away from a control that was
+      // last hovered would otherwise leave it parked off-centre.
+      onBlur={reset}
+      style={{ x, y }}
+      className={`inline-block ${className}`}
+    >
+      {children}
+    </motion.span>
+  );
+}
+
+/**
+ * A rail that fills as its section scrolls past.
+ *
+ * `scaleY` on a composited layer rather than an animated `height`, because
+ * height is layout and this runs for the length of a ten-item timeline. The
+ * origin is pinned to the top so it grows downward.
+ *
+ * Returns the raw progress too, so a section can drive other things from the
+ * same scroll — the stage markers light up off this rather than each running
+ * its own observer.
+ */
+export function useSectionProgress(ref, offset = ['start 65%', 'end 75%']) {
+  const reduce = useReducedMotion();
+  const { scrollYProgress } = useScroll({ target: ref, offset });
+  const smooth = useSpring(scrollYProgress, { stiffness: 120, damping: 30, mass: 0.5 });
+  return reduce ? null : smooth;
+}
+
+/**
+ * The ambient colour field behind a section.
+ *
+ * Two large, heavily blurred radial gradients on a slow, offset loop. Blur is
+ * what turns them from shapes into light, and the drift is 18–26s so it reads as
+ * depth rather than as something happening.
+ *
+ * `pointer-events-none` and `aria-hidden` throughout: this is atmosphere and
+ * must never intercept a click or be announced. The wrapper clips, so a glow can
+ * sit outside the section's box without ever producing a horizontal scrollbar —
+ * the single most common way a decorative element breaks a page on a phone.
+ */
+export function AmbientGlow({ tone = 'brand', className = '' }) {
+  const tones = {
+    brand: ['rgba(167,139,250,.42)', 'rgba(236,72,153,.32)'],
+    ink: ['rgba(168,85,247,.38)', 'rgba(236,72,153,.24)'],
+    money: ['rgba(245,166,35,.28)', 'rgba(167,139,250,.34)'],
+  };
+  const [a, b] = tones[tone] ?? tones.brand;
+
+  return (
+    <div
+      className={`pointer-events-none absolute inset-0 overflow-hidden ${className}`}
+      aria-hidden="true"
+    >
+      <div
+        className="absolute -top-40 -left-32 w-[42rem] h-[42rem] rounded-full animate-liquid"
+        style={{ background: `radial-gradient(circle, ${a} 0%, transparent 65%)`, filter: 'blur(70px)' }}
+      />
+      <div
+        className="absolute -bottom-52 -right-40 w-[38rem] h-[38rem] rounded-full animate-liquid-slow"
+        style={{ background: `radial-gradient(circle, ${b} 0%, transparent 65%)`, filter: 'blur(80px)' }}
+      />
+    </div>
+  );
+}

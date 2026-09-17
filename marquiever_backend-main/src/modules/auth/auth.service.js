@@ -336,8 +336,19 @@ export async function resolveNextStep(user) {
         return { step: 'admin', path: '/admin' };
     }
 
-    // Policy 1.3 — 18+ declared.
-    if (!user.dob || !user.ageDeclared18Plus) return { step: 'age_declaration', path: '/onboarding/age' };
+    /**
+     * Policy 1.3 — 18+ declared. Creators only.
+     *
+     * This ran for every non-admin role, and it is the second half of the broken
+     * brand signup: a brand account is created without a `dob` (a company does
+     * not have one, and the form has never asked), so this sent every brand to
+     * `/onboarding/age` — a page whose only field is a date of birth, whose
+     * submission would not clear the condition for them, and which therefore had
+     * no exit. Brands would have been stuck on it even once registration itself
+     * was fixed.
+     */
+    if (user.role === 'creator' && (!user.dob || !user.ageDeclared18Plus))
+        return { step: 'age_declaration', path: '/onboarding/age' };
 
     // Policy 1.14 / 24 — current versions accepted for this role.
     const outstanding = await outstandingPoliciesFor(user._id, user.role);

@@ -321,6 +321,16 @@ const campaignSchema = new Schema({
         campaignEnd: Date,
     },
 
+    /**
+     * Which schedule reminders have already gone out.
+     *
+     * Same shape and same reason as the deal's `schedule.remindersSent`: the
+     * scheduler is idempotent and reads its own history from the database, so a
+     * restart in the middle of a reminder window cannot send the same notice to
+     * every applicant twice.
+     */
+    remindersSent: { type: [String], default: [] },
+
     /* ── Section F — usage rights ──────────────────────────────────────── */
 
     usageRights: {

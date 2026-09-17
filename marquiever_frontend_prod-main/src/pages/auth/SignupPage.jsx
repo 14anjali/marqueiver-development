@@ -11,10 +11,12 @@ import {
 } from '../../components/auth/AuthBits';
 import CustomDatePicker from "../../components/auth/CustomDatePicker.jsx";
 
-import { OtpInput, ResendTimer } from '../../components/auth/OtpInput';
+import { OtpInput, ResendTimer, OtpAttempts } from '../../components/auth/OtpInput';
 import { PolicyConsent, PolicyConsentSkeleton } from '../../components/auth/PolicyConsent';
 import { useOtpFlow, useAuthConfig, useGoogle } from '../../components/auth/useAuthFlow';
-import { Skeleton } from '../../components/feedback';
+import { Skeleton, SuccessMark } from '../../components/feedback';
+import { Modal } from '../../components/overlay';
+import { ChevRight } from '../../components/icons';
 import { authStep, stagger, rise, withReducedMotion, usePrefersReducedMotion } from '../../lib/motion';
 
 /**
@@ -117,6 +119,9 @@ export default function SignupPage() {
   const [accepted, setAccepted] = useState(false);
   const [policies, setPolicies] = useState(null);
   const [submitting, setSubmitting] = useState(false);
+  // The signup response, held so the success dialog can show and the user
+  // chooses when to move on. Null until the account genuinely exists.
+  const [created, setCreated] = useState(null);
   const [advancing, setAdvancing] = useState(false);
   const [submitError, setSubmitError] = useState(null);
 
@@ -273,8 +278,20 @@ export default function SignupPage() {
             : { companyName: profile.displayName, website: profile.website }),
         },
       });
+      /**
+       * The account exists at this point, and only at this point.
+       *
+       * Worth being explicit about, because the requested flow is easy to build
+       * backwards: the social connection step must never be what creates the
+       * account. `POST /auth/signup` is the only call that does, it has already
+       * returned, and `login(data)` puts a real session behind everything that
+       * follows. Connecting Instagram or YouTube afterwards attaches a platform
+       * to an account that is already there — so a creator who abandons the OAuth
+       * screen still has an account to come back to, rather than having been
+       * silently discarded halfway through a third party's consent page.
+       */
       login(data);
-      nav(data.next?.path ?? '/dashboard', { replace: true });
+      setCreated(data);
     } catch (err) {
       setSubmitError(err);
     } finally {
@@ -555,7 +572,66 @@ export default function SignupPage() {
         )}
         </motion.div>
       </AnimatePresence>
+
+      <SignupSuccess
+        result={created}
+        role={role}
+        onContinue={() => nav(created?.next?.path ?? '/dashboard', { replace: true })}
+      />
     </AuthShell>
+  );
+}
+
+/**
+ * The moment the account exists.
+ *
+ * Signup used to end with a silent `navigate(next.path)` — the form vanished and
+ * an onboarding page appeared, with nothing anywhere confirming that an account
+ * had been created. This says so, and names the one thing standing between a
+ * creator and their dashboard.
+ *
+ * Not dismissible: there is exactly one thing to do from here, and the session
+ * is already live, so an Escape that dropped the user back onto a signup form
+ * they have already completed would be the worst of both.
+ */
+function SignupSuccess({ result, role, onContinue }) {
+  const creator = role === 'creator';
+
+  return (
+    <Modal
+      open={Boolean(result)}
+      dismissible={false}
+      size="sm"
+      footer={
+        <button type="button" onClick={onContinue} className="btn-brand w-full justify-center">
+          {creator ? 'Connect Social Account' : 'Continue setup'}
+          <ChevRight className="w-4 h-4" />
+        </button>
+      }
+    >
+      <div className="text-center">
+        <SuccessMark className="w-14 h-14 mx-auto" />
+        <h2 className="font-display font-extrabold text-xl text-ink mt-4">
+          Account Created Successfully!
+        </h2>
+        <p className="text-sm text-ink-soft mt-2 leading-relaxed">
+          {creator
+            ? 'Your creator account has been created. Connect at least one social account to access your dashboard.'
+            : 'Your brand account has been created. A few details about your company and you are ready to hire.'}
+        </p>
+        {creator && (
+          /* Said plainly rather than discovered: the CTA opens onboarding, and
+             onboarding asks for a short profile before the connect step. A
+             button labelled "Connect Social Account" that lands on a bio field
+             is a small lie, and small lies at this exact moment are the ones
+             people remember. */
+          <p className="text-xs text-muted mt-3 leading-relaxed">
+            We ask for a short profile first — it takes about a minute, then you connect
+            Instagram, Facebook or YouTube.
+          </p>
+        )}
+      </div>
+    </Modal>
   );
 }
 
@@ -758,6 +834,7 @@ export function VerifyStep({ otp, onBack, onSubmit, eyebrow, extraError, busy = 
           busy={otp.sending || working}
           onResend={() => otp.send(otp.channel, otp.identifier, { resend: true })}
         />
+        <OtpAttempts left={otp.attemptsLeft} />
       </div>
     </div>
   );

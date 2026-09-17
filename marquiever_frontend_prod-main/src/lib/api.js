@@ -74,7 +74,19 @@ async function req(path, { method = 'GET', body, noAuth = false, raw = false, _r
   try {
     res = await fetch(BASE + path, { method, headers, body: body ? JSON.stringify(body) : undefined });
   } catch (e) {
-    throw new ApiError('Network error — is the backend running on ' + (BASE || 'the proxy') + '?', 0);
+    /*
+      Written for the person in front of it, not for whoever is running the
+      server. This read "Network error — is the backend running on the proxy?",
+      which shipped to production and is what a creator saw when their train went
+      through a tunnel mid-signup: a question they cannot answer, about a thing
+      they have never heard of. The address is still worth keeping for a
+      developer, so it goes to the console rather than onto the screen.
+    */
+    if (import.meta.env.DEV) console.error(`Request to ${BASE || 'the proxy'}${path} failed`, e);
+    throw new ApiError(
+      'We could not reach Marqueiver. Check your connection and try again.',
+      0,
+    );
   }
 
   /**

@@ -353,11 +353,24 @@ export const signupRequirements = catchAsync(async (req, res) => {
 export const signupSchema = z.object({
     verificationToken: z.string().min(20),
     role: z.enum(['creator', 'brand']),
-    /** Policy 1.3 — 18+ is a condition of eligibility, declared here. */
-    dob: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Enter your date of birth'),
+    /**
+     * Policy 1.3 — 18+ is a condition of eligibility, declared here.
+     *
+     * Creators only. A brand account is a company, and the signup form has never
+     * asked a company for a date of birth — but this schema required one from
+     * both roles, and it is `.strict()`. So every brand signup was rejected with
+     * a 422 naming a field that is not on the form and never was:
+     *
+     *     dob: Required
+     *     ageDeclared18Plus: You must confirm you are 18 or over.
+     *
+     * Nothing on the brand path could satisfy it, so brand registration was
+     * simply closed. Enforced per role below rather than on every request.
+     */
+    dob: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Enter your date of birth').optional(),
     ageDeclared18Plus: z.literal(true, {
         errorMap: () => ({ message: 'You must confirm you are 18 or over.' }),
-    }),
+    }).optional(),
     /** Policy 24 — the exact policy set the user was shown and accepted. */
     acceptedPolicies: z.array(z.string()).min(1),
     profile: z.object({
@@ -368,7 +381,22 @@ export const signupSchema = z.object({
         city: z.string().max(80).optional(),
         categories: z.array(z.string().max(40)).max(8).optional(),
     }).strict().optional(),
-}).strict();
+}).strict().superRefine((body, ctx) => {
+    // The requirement is real, it is just role-specific. Raised as a field error
+    // on `dob` so the creator form highlights the control rather than showing a
+    // form-level message next to a field that looks fine.
+    if (body.role !== 'creator') return;
+    if (!body.dob) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['dob'], message: 'Enter your date of birth' });
+    }
+    if (body.ageDeclared18Plus !== true) {
+        ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            path: ['ageDeclared18Plus'],
+            message: 'You must confirm you are 18 or over.',
+        });
+    }
+});
 
 /**
  * Create the account.
@@ -396,13 +424,19 @@ export const signup = catchAsync(async (req, res) => {
             { role: existing.role });
     }
 
-    if (!isAdult(dob))
+    // Only creators declare an age, so only creators are checked against one.
+    // Running `isAdult(undefined)` for a brand returned false and threw UNDER_18
+    // at a company.
+    if (role === 'creator' && !isAdult(dob))
         throw new ApiError(422, 'UNDER_18', 'Marqueiver is only available to people aged 18 or over.');
 
     await assertPoliciesAccepted(role, acceptedPolicies);
 
     const user = await createAccount({
-        verification, role, dob, ageDeclared18Plus: true, profile,
+        verification, role, profile,
+        // `createAccount` writes these only when a dob is present, so a brand
+        // account is stored without either field rather than with a made-up one.
+        ...(role === 'creator' ? { dob, ageDeclared18Plus: true } : {}),
     });
 
     try {

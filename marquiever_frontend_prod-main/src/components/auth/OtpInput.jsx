@@ -134,6 +134,22 @@ export function OtpInput({
  * The cooldown comes from the server, not from a hardcoded number here, so the
  * button never invites a request the API is going to refuse.
  */
+export function OtpAttempts({ left }) {
+  if (left == null) return null;
+  if (left <= 0) {
+    return (
+      <p className="text-xs text-rose-600 text-center mt-2" aria-live="polite">
+        No attempts left on this code. Send a new one.
+      </p>
+    );
+  }
+  return (
+    <p className="text-xs text-muted text-center mt-2 tnum" aria-live="polite">
+      {left} {left === 1 ? 'attempt' : 'attempts'} left on this code.
+    </p>
+  );
+}
+
 export function ResendTimer({ secondsLeft, onResend, busy, sendsLeft }) {
   if (secondsLeft > 0) {
     return (

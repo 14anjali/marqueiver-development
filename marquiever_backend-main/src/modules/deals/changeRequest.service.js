@@ -1,6 +1,7 @@
 import { Types } from 'mongoose';
 import { Deal, Transaction } from '../../models/index.js';
 import { ApiError } from '../../utils/apiError.js';
+import { assertDeadlineChangeAllowed } from './timeline.service.js';
 import { notify, dealPayload } from '../notifications/notifications.service.js';
 import { bindingTerms, recordAmendment } from './terms.service.js';
 import { TERMS_LOCKED_STATES } from './dealStateMachine.js';
@@ -110,6 +111,28 @@ function applyAmendmentToWorkingTerms(deal, amendment) {
         if (field === 'usageRights') deal.usageRights = change.to;
         else if (field === 'exclusivity') deal.exclusivity = change.to;
         else deal.terms[field] = change.to;
+    }
+
+    /*
+      This is the sanctioned way an agreed deadline moves after work has begun.
+
+      `schedule.lockedAt` makes every other path refuse — see
+      `assertDeadlineChangeAllowed` in timeline.service.js — and the exemption
+      is granted here, at the one point where both parties have accepted. That
+      is the whole of "deadline changes require mutual agreement": not a rule
+      written in a comment, but a lock with exactly one key.
+
+      The guard is called rather than skipped so that a future caller who
+      reaches this function without an accepted amendment still trips it.
+    */
+    if ('deadline' in (amendment?.changes ?? {})) {
+        assertDeadlineChangeAllowed(deal, { viaChangeRequest: true });
+        deal.schedule = deal.schedule ?? {};
+        deal.schedule.deadlineMode = 'fixed';
+        // A re-agreed date is the new baseline, so verified delay allowance is
+        // not counted twice: the extension is already inside the date the two
+        // sides just accepted.
+        if (deal.delivery) deal.delivery.extensionDays = 0;
     }
 }
 
