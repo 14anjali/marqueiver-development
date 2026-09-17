@@ -353,9 +353,69 @@ const dealSchema = new Schema({
             /** The fields it wants to move: `{ field: newValue }`. */
             changes: { type: Schema.Types.Mixed, required: true },
             reason: { type: String, default: '' },
+
+            /**
+             * What kind of change this is.
+             *
+             * A revision is a change WITHIN the agreed scope — the work was
+             * delivered and something about it is wrong. A new requirement is
+             * work OUTSIDE it: another reel, another platform, a different
+             * creative direction, wider usage rights. The two are handled by
+             * different machinery (revision rounds vs this workflow), and the
+             * category is what lets a party say which one they mean before
+             * either machine starts running.
+             *
+             * `timeline` is here because a date change is a scope change in the
+             * only sense that matters — the creator agreed to deliver by a date
+             * and is being asked to agree to a different one.
+             */
+            category: {
+                type: String,
+                enum: ['additional_deliverable', 'new_platform', 'creative_direction',
+                    'usage_rights', 'timeline', 'other'],
+                default: 'other',
+            },
+
+            /**
+             * The extra fee, where the change is worth paying for.
+             *
+             * Tracked on the request rather than folded into `terms.amount`,
+             * because it is a separate payment with its own escrow top-up and
+             * its own transaction: "what did we pay for the extra reel" has to
+             * stay answerable after three of them.
+             *
+             * `none` means the change carries no fee (a deadline extension, a
+             * correction). `awaiting_payment` means the creator accepted and the
+             * money has not arrived — and until it does, the change is NOT in
+             * force. That is the same rule as the original escrow: work does not
+             * start on a promise.
+             */
+            fee: {
+                amount: { type: Number, min: 0, default: 0 },
+                status: {
+                    type: String,
+                    enum: ['none', 'awaiting_payment', 'paid'],
+                    default: 'none',
+                },
+                transaction: { type: Schema.Types.ObjectId, ref: 'Transaction' },
+                paidAt: Date,
+            },
+
+            /**
+             * Negotiation, as versions.
+             *
+             * A counter-offer is a NEW request that supersedes the one it
+             * answers — the same discipline as proposal versions before the
+             * lock. Nothing is edited in place, so "what did they originally
+             * ask for, and what did we settle on" survives.
+             */
+            version: { type: Number, default: 1 },
+            supersedes: { type: Schema.Types.ObjectId },
+
             status: {
                 type: String,
-                enum: ['pending', 'accepted', 'rejected', 'withdrawn'],
+                enum: ['pending', 'accepted', 'awaiting_payment', 'rejected',
+                    'withdrawn', 'countered'],
                 default: 'pending',
             },
             proposedBy: { type: Schema.Types.ObjectId, ref: 'User' },
@@ -364,6 +424,8 @@ const dealSchema = new Schema({
             respondedBy: { type: Schema.Types.ObjectId, ref: 'User' },
             respondedAt: Date,
             responseNote: { type: String, default: '' },
+            /** When the change actually came into force (after payment, if any). */
+            appliedAt: Date,
         }],
         default: [],
     },

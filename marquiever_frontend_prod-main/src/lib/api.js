@@ -427,8 +427,17 @@ export const api = {
 
   /** The agreement, the terms in force now, and every change asked for. */
   termsHistory: (dealId) => req(`/api/deals/${dealId}/terms-history`),
-  proposeChangeRequest: (dealId, changes, reason) =>
-    req(`/api/deals/${dealId}/change-requests`, { method: 'POST', body: { changes, reason } }),
+  /**
+   * A scope change — a new requirement, not a revision.
+   *
+   * `body` carries the changed fields, the reason, the category, an optional
+   * additional fee, and `supersedes` when it is a counter to an open request.
+   */
+  proposeChangeRequest: (dealId, body) =>
+    req(`/api/deals/${dealId}/change-requests`, { method: 'POST', body }),
+  /** The additional fee for an accepted change — its own order, its own record. */
+  changeRequestPaymentSession: (dealId, requestId) =>
+    req(`/api/deals/${dealId}/change-requests/${requestId}/payment-session`, { method: 'POST' }),
   respondChangeRequest: (dealId, requestId, accept, note) =>
     req(`/api/deals/${dealId}/change-requests/${requestId}/respond`, { method: 'POST', body: { accept, note } }),
   withdrawChangeRequest: (dealId, requestId) =>

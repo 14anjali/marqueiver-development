@@ -1,194 +1,119 @@
-import { useState } from 'react';
-import { Link } from 'react-router-dom';
-import { StatusPill, Money } from '../feedback';
-import { Check, FileText } from '../icons';
-import { Spinner } from '../../lib/ui-state';
-import { statusMeta, normaliseStatus, canWithdraw } from './applicationStatus';
-
 /**
- * Where a creator's application stands, and how it got there.
+ * Migration — move campaign applications onto the six-status vocabulary.
  *
- * ── Why a timeline and not a status ────────────────────────────────────────
+ * Applications used to have three statuses: `pending`, `accepted`, `rejected`.
+ * They now have six — `applied`, `under_review`, `shortlisted`, `selected`,
+ * `rejected`, `withdrawn` — because a creator asking "where is my application"
+ * was being answered with a field that only ever said "not decided yet".
  *
- * "Applied" on its own cannot tell a creator whether anything has happened. The
- * history the server keeps answers the question they are actually asking: has
- * the brand opened it, when, and did they say anything. A single mutable field
- * could not, which is why the history exists at all.
+ * Two of the old values were renamed:
  *
- * Dates are absolute, with the time, because "2 days ago" stops being useful
- * the moment someone is deciding whether to chase.
+ *   pending  → applied
+ *   accepted → selected
+ *
+ * `rejected` means the same thing and is left alone.
+ *
+ * ── Why this is safe to defer, and why you should not ──────────────────────
+ *
+ * Both old values are still in the schema enum, so nothing breaks before this
+ * runs: mongoose validates on write, and a campaign holding a `pending`
+ * applicant would otherwise fail to save the moment a *new* creator applied to
+ * it — a failure with nothing in it to suggest the cause. Keeping the legacy
+ * values avoids that, and this script removes the need for them.
+ *
+ * It also backfills `history`, which is what the creator's status timeline
+ * reads. An application with no history shows as a status with no date, so
+ * existing rows get one entry built from `appliedAt`, and a second from
+ * `decidedAt` where a decision was recorded.
+ *
+ * Safe to run repeatedly: it only touches applications still on a legacy value
+ * or still without history.
+ *
+ *   node src/utils/migrate-application-statuses.js           # report only
+ *   node src/utils/migrate-application-statuses.js --apply   # make the changes
  */
+import { connectDb, disconnectDb } from '../config/db.js';
+import { Campaign } from '../models/index.js';
 
-const when = (v) => (v
-  ? new Date(v).toLocaleString('en-IN', {
-    day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit',
-  })
-  : '');
+const APPLY = process.argv.includes('--apply');
+const say = (...a) => console.log(APPLY ? '[migrate]' : '[dry-run]', ...a);
 
-export default function ApplicationStatus({ application, campaign, onWithdraw, withdrawing }) {
-  const [confirming, setConfirming] = useState(false);
-  const status = normaliseStatus(application?.status);
-  const meta = statusMeta(status);
-  const submission = application?.submission ?? {};
-  const history = application?.history ?? [];
+const RENAME = { pending: 'applied', accepted: 'selected' };
 
-  return (
-    <section className="rounded-xl3 border border-line bg-white shadow-flat overflow-hidden">
-      <div className="p-5 sm:p-6">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="min-w-0">
-            <h2 className="font-display font-bold text-lg text-ink">{meta.label}</h2>
-            <p className="text-sm text-muted mt-1 leading-relaxed max-w-prose">{meta.blurb}</p>
-          </div>
-          <StatusPill status={meta.pill} label={meta.label} className="shrink-0" />
-        </div>
+export async function migrateApplicationStatuses({ apply = false } = {}) {
+    const campaigns = await Campaign.find({ 'applicants.0': { $exists: true } });
 
-        {status === 'selected' && application?.deal && (
-          <Link to={`/deals/${application.deal}`} className="btn-cta text-sm mt-4">
-            Open negotiation
-          </Link>
-        )}
+    let renamed = 0;
+    let backfilled = 0;
+    let touchedCampaigns = 0;
 
-        {/* ── how it got here ── */}
-        {history.length > 0 && (
-          <ol className="mt-6 relative">
-            {history.map((entry, i) => {
-              const m = statusMeta(entry.status);
-              const last = i === history.length - 1;
-              return (
-                <li key={`${entry.status}-${entry.at}-${i}`} className="relative flex gap-3.5 pb-5 last:pb-0">
-                  {!last && (
-                    <span
-                      aria-hidden="true"
-                      className="absolute left-[13px] top-7 bottom-0 w-px bg-line"
-                    />
-                  )}
-                  <span
-                    className={`relative z-10 w-7 h-7 rounded-full grid place-items-center shrink-0 ${
-                      last ? 'bg-gradient-to-br from-brand-600 to-pink-600 text-white' : 'bg-bg text-muted'}`}
-                  >
-                    <Check className="w-3.5 h-3.5" />
-                  </span>
-                  <div className="min-w-0 flex-1 pt-0.5">
-                    <p className="text-sm font-medium text-ink">{m.label}</p>
-                    <p className="text-xs text-muted mt-0.5 tnum">{when(entry.at)}</p>
-                    {entry.message && (
-                      <p className="text-sm text-ink-soft mt-2 leading-relaxed rounded-xl2 bg-bg border border-line px-3.5 py-2.5">
-                        {entry.message}
-                      </p>
-                    )}
-                  </div>
-                </li>
-              );
-            })}
-          </ol>
-        )}
+    for (const campaign of campaigns) {
+        let changed = false;
 
-        {/* ── withdraw ── */}
-        {canWithdraw(status) && onWithdraw && (
-          <div className="mt-6 pt-5 border-t border-line">
-            {confirming ? (
-              <div>
-                <p className="text-sm font-semibold text-ink">Withdraw this application?</p>
-                <p className="text-xs text-muted mt-1 leading-relaxed max-w-prose">
-                  The brand is told, and you cannot apply to this campaign again.
-                </p>
-                <div className="flex flex-wrap gap-2.5 mt-3">
-                  <button
-                    onClick={() => onWithdraw()}
-                    disabled={withdrawing}
-                    className="btn-ghost text-sm !text-rose-600 hover:!bg-rose-50"
-                  >
-                    {withdrawing ? <Spinner className="w-4 h-4" /> : 'Yes, withdraw'}
-                  </button>
-                  <button onClick={() => setConfirming(false)} disabled={withdrawing} className="btn-ghost text-sm">
-                    Keep it
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <button onClick={() => setConfirming(true)} className="text-xs font-semibold text-muted hover:text-rose-600 focusable">
-                Withdraw this application
-              </button>
-            )}
-          </div>
-        )}
-      </div>
+        for (const applicant of campaign.applicants) {
+            const mapped = RENAME[applicant.status];
+            if (mapped) {
+                say(`  ${campaign.id}: applicant ${applicant.creator} "${applicant.status}" → "${mapped}"`);
+                if (apply) applicant.status = mapped;
+                renamed += 1;
+                changed = true;
+            }
 
-      {/* ── what was sent ── */}
-      {(submission.pitch || submission.portfolioLinks?.length || submission.attachments?.length
-        || submission.answers?.length || submission.proposedPrice != null) && (
-        <div className="border-t border-line bg-bg/40 p-5 sm:p-6">
-          <h3 className="text-xs font-semibold uppercase tracking-wider text-muted">What you sent</h3>
+            if (!applicant.history?.length) {
+                const current = mapped ?? applicant.status;
+                const entries = [{
+                    status: 'applied',
+                    at: applicant.appliedAt ?? campaign.createdAt ?? new Date(),
+                    byRole: 'creator',
+                    by: applicant.creator,
+                }];
 
-          <div className="mt-3 space-y-4">
-            {submission.pitch && (
-              <p className="text-sm text-ink-soft leading-relaxed whitespace-pre-line">{submission.pitch}</p>
-            )}
+                // A decided application gets its decision as a second entry, so
+                // the timeline shows movement rather than a single dot.
+                if (current !== 'applied' && applicant.decidedAt) {
+                    entries.push({
+                        status: current,
+                        at: applicant.decidedAt,
+                        byRole: 'brand',
+                        by: campaign.brand,
+                    });
+                }
 
-            {submission.proposedPrice != null && (
-              <p className="text-sm text-ink">
-                Your price: <Money amount={submission.proposedPrice} className="!text-sm" />
-                {campaign?.budget > 0 && (
-                  <span className="text-muted"> (campaign fee ₹{Number(campaign.budget).toLocaleString('en-IN')})</span>
-                )}
-              </p>
-            )}
+                say(`  ${campaign.id}: applicant ${applicant.creator} history backfilled (${entries.length} entries)`);
+                if (apply) applicant.history = entries;
+                backfilled += 1;
+                changed = true;
+            }
+        }
 
-            {submission.portfolioLinks?.length > 0 && (
-              <ul className="space-y-1">
-                {submission.portfolioLinks.map((l) => (
-                  <li key={l}>
-                    <a
-                      href={l}
-                      target="_blank"
-                      rel="noopener noreferrer nofollow"
-                      className="text-sm text-brand-700 hover:text-brand-800 break-all focusable"
-                    >
-                      {l}
-                    </a>
-                  </li>
-                ))}
-              </ul>
-            )}
+        if (changed) {
+            touchedCampaigns += 1;
+            if (apply) await campaign.save();
+        }
+    }
 
-            {submission.attachments?.length > 0 && (
-              <ul className="flex flex-wrap gap-2">
-                {submission.attachments.map((f) => (
-                  <li key={f.url}>
-                    <a
-                      href={f.url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-2 rounded-xl2 border border-line bg-white
-                                 px-3 py-2 text-xs text-ink hover:border-brand-200 transition-colors focusable"
-                    >
-                      <FileText className="w-3.5 h-3.5 text-muted" />
-                      <span className="max-w-[180px] truncate">{f.name || 'Attachment'}</span>
-                    </a>
-                  </li>
-                ))}
-              </ul>
-            )}
+    return { campaigns: campaigns.length, touchedCampaigns, renamed, backfilled };
+}
 
-            {submission.answers?.length > 0 && campaign?.extras?.questions?.length > 0 && (
-              <dl className="space-y-3">
-                {campaign.extras.questions.map((q) => {
-                  const a = submission.answers.find((x) => x.key === q.key);
-                  const given = a?.values?.length ? a.values.join(', ') : a?.value;
-                  if (!given) return null;
-                  return (
-                    <div key={q.key}>
-                      <dt className="text-xs font-semibold text-muted">{q.prompt}</dt>
-                      <dd className="text-sm text-ink mt-0.5 break-words">{given}</dd>
-                    </div>
-                  );
-                })}
-              </dl>
-            )}
-          </div>
-        </div>
-      )}
-    </section>
-  );
+async function main() {
+    await connectDb();
+    say('scanning campaigns with applicants…');
+
+    const result = await migrateApplicationStatuses({ apply: APPLY });
+
+    say(`campaigns scanned:  ${result.campaigns}`);
+    say(`campaigns touched:  ${result.touchedCampaigns}`);
+    say(`statuses renamed:   ${result.renamed}`);
+    say(`histories added:    ${result.backfilled}`);
+
+    if (!APPLY) say('nothing was written — re-run with --apply');
+    await disconnectDb();
+}
+
+// Only when run directly, so the function above stays importable by a test.
+if (process.argv[1] && process.argv[1].endsWith('migrate-application-statuses.js')) {
+    main().catch((err) => {
+        console.error('[migrate] failed:', err);
+        process.exit(1);
+    });
 }

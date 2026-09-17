@@ -1,4 +1,5 @@
 import { Clock, Wallet, FileText, Lock, Handshake } from '../icons';
+import { Money } from '../feedback';
 import { FIELD_LABEL } from './ChangeRequestPanel';
 
 /**
@@ -114,20 +115,37 @@ export function activityEvents({ deal, payments = [] }) {
   }
 
   for (const c of deal?.changeRequests ?? []) {
+    const fee = c.fee?.amount ?? 0;
     out.push({
       kind: 'terms',
       at: c.proposedAt,
       title: `Change requested — ${fieldNames(c.changes)}`,
       note: c.reason,
       by: c.proposedByRole,
+      // The fee belongs on the line, not only in the panel: a reader scanning
+      // the history is asking what this collaboration has cost.
+      ...(fee > 0 ? { amount: fee } : {}),
     });
+
+    // Paying for it is its own event — agreement and payment are two dates, and
+    // the second one is when the extra work actually became due.
+    if (c.fee?.paidAt) {
+      out.push({
+        kind: 'money',
+        at: c.fee.paidAt,
+        title: 'Additional fee paid',
+        note: c.reason,
+        amount: c.fee.amount,
+      });
+    }
     // An answered request is a second event: the answer is what the other party
     // needs to be able to point at later.
     if (c.respondedAt && c.status !== 'pending') {
       out.push({
         kind: c.status === 'accepted' ? 'terms' : 'state',
         at: c.respondedAt,
-        title: `Change request ${c.status}`,
+        // Not the raw status: the history read "Change request awaiting_payment".
+        title: `Change request ${(c.status ?? '').replace(/_/g, ' ')}`,
         note: c.responseNote,
       });
     }
@@ -169,10 +187,21 @@ export default function ActivityHistory({ deal, payments = [] }) {
                 >
                   <Icon className="w-3.5 h-3.5" />
                 </span>
-                <div className="min-w-0">
-                  <div className="text-sm text-ink">
-                    <span className="font-medium">{e.title}</span>
-                    {e.by && <span className="text-muted"> · by {e.by}</span>}
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-baseline justify-between gap-3">
+                    <span className="text-sm text-ink">
+                      <span className="font-medium">{e.title}</span>
+                      {e.by && <span className="text-muted"> · by {e.by}</span>}
+                    </span>
+                    {/*
+                      Every event that moved money says how much. The field was
+                      already being set on payment events and never rendered, so
+                      the history read "payment verified" with no figure — on the
+                      page people go to precisely to find the figure.
+                    */}
+                    {e.amount != null && (
+                      <Money amount={e.amount} className="text-xs shrink-0" />
+                    )}
                   </div>
                   {e.note && <div className="text-xs text-muted mt-0.5 leading-relaxed break-words">{e.note}</div>}
                   <div className="text-xs text-muted tnum mt-0.5">{when(e.at)}</div>

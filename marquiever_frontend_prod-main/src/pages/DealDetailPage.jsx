@@ -141,6 +141,8 @@ export default function DealDetailPage() {
    */
   const [terms, setTerms] = useState(null);
   const [requestingChange, setRequestingChange] = useState(false);
+  /** The request a counter is answering, when the composer is opened to counter. */
+  const [counteringChange, setCounteringChange] = useState(null);
 
   /** Proposal versions, so a message can point at one. */
   const [negotiationOffers, setNegotiationOffers] = useState([]);
@@ -188,7 +190,13 @@ export default function DealDetailPage() {
   };
 
   /** At most one request is ever open — the server refuses a second. */
-  const pendingChange = (terms?.changeRequests ?? []).find((c) => c.status === 'pending') ?? null;
+  /*
+    The live request comes from the server, which also decides `canRequest` from
+    it. Re-deriving it here is how a page ends up offering to answer a request
+    that has already been countered, or opening a second one beside an agreed
+    change that is still waiting to be paid for.
+  */
+  const pendingChange = terms?.live ?? null;
 
   const loadTerms = async () => {
     try {
@@ -446,6 +454,7 @@ export default function DealDetailPage() {
                   role={role}
                   binding={terms?.bindingTerms}
                   pending={pendingChange}
+                  onCounter={(req) => { setCounteringChange(req); setRequestingChange(true); }}
                   onChanged={load}
                 />
               </motion.div>
@@ -640,7 +649,8 @@ export default function DealDetailPage() {
       {terms?.locked && (
         <ChangeRequestPanel
           open={requestingChange}
-          onClose={() => setRequestingChange(false)}
+          countering={counteringChange}
+          onClose={() => { setRequestingChange(false); setCounteringChange(null); }}
           deal={deal}
           role={role}
           binding={terms.bindingTerms}

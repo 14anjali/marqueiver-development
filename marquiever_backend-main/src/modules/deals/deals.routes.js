@@ -57,5 +57,8 @@ router.get('/:id/terms-history', c.getTermsHistory);
 router.post('/:id/change-requests', requireCompliance, validate(c.changeRequestSchema), c.proposeChangeRequest);
 router.post('/:id/change-requests/:requestId/respond', requireCompliance, validate(c.respondChangeRequestSchema), c.respondChangeRequest);
 router.post('/:id/change-requests/:requestId/withdraw', c.withdrawChangeRequest);
+// The additional fee for an accepted change — brand-only, its own order.
+router.post('/:id/change-requests/:requestId/payment-session',
+    requireRole('brand'), requireCompliance, c.startChangeRequestPayment);
 
 export default router;

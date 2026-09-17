@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { catchAsync, ApiError } from '../../utils/apiError.js';
 import { confirmEscrowFunded, flagEscrowFailure } from '../deals/deals.service.js';
 import { fundAdditionalTerms } from '../deals/additionalTerms.service.js';
+import { fundChangeRequest } from '../deals/changeRequest.service.js';
 import { ok, created } from '../../utils/respond.js';
 import { Transaction, Deal, BrandPaymentMethod } from '../../models/index.js';
 import { verifyWebhook } from '../../services/cashfree.service.js';
@@ -81,7 +82,19 @@ export const webhook = catchAsync(async (req, res) => {
              */
             // Failures here must not 200 the webhook away silently — Cashfree
             // retries, and we want the retry if activation did not land.
-            if (txn.meta?.additionalTerms) {
+            if (txn.meta?.changeRequest) {
+                /*
+                  A change request's additional fee. Its own branch for the same
+                  reason option B has one: handing it to `confirmEscrowFunded`
+                  would re-run first-funding side effects on a live deal, and the
+                  brand would have paid for scope that never appeared.
+                */
+                await fundChangeRequest({
+                    dealId: txn.deal.toString(),
+                    requestId: txn.meta.changeRequest,
+                    transactionId: txn._id.toString(),
+                });
+            } else if (txn.meta?.additionalTerms) {
                 await fundAdditionalTerms({ dealId: txn.deal.toString(), actorId: txn.fromUser?.toString() });
             } else {
                 await confirmEscrowFunded(txn.deal.toString());

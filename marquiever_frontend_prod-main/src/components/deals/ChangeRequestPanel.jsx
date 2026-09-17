@@ -1,12 +1,25 @@
 import { useMemo, useState } from 'react';
 import { Drawer } from '../overlay';
 import { NumberField, DateField, SelectField, SubGroup } from '../campaign/wizard';
+import { CONTENT_TYPES } from '../campaign/vocab';
 import { Spinner, useToast } from '../../lib/ui-state';
 import { api } from '../../lib/api';
+import { openCashfreeCheckout } from '../../lib/cashfree';
 import { Money } from '../feedback';
 
 /**
  * Asking to change terms that are already binding, and answering such an ask.
+ *
+ * ── A revision is not a change request ─────────────────────────────────────
+ *
+ * A revision is a change WITHIN the agreed scope: the reel was delivered and
+ * the label is out of frame. It runs on the included rounds and costs nothing.
+ * A new requirement is work OUTSIDE the agreed scope — another reel, another
+ * platform, a different creative direction, wider usage rights — and it is not
+ * a revision however small it looks from the asking side. That is the whole
+ * reason this form starts by asking which one you mean: a brand who files
+ * "also do a story" as a revision has asked for a second deliverable for free,
+ * and a creator who accepts it has agreed to make one.
  *
  * ── Why this is not just another proposal ──────────────────────────────────
  *
@@ -33,8 +46,20 @@ const LICENCES = [
 const dateInput = (d) => (d ? String(new Date(d).toISOString()).slice(0, 10) : null);
 const todayISO = () => new Date().toISOString().slice(0, 10);
 
+const ALL_CONTENT_TYPES = [...new Set(Object.values(CONTENT_TYPES).flat())];
+
 /** The fields a change request may move, and how each is edited. */
 const FIELDS = [
+  /**
+   * The itemised brief — the reason "Additional deliverable" can mean something.
+   *
+   * Without it the only way to ask for another reel was to rewrite the free-text
+   * deliverables line, which reads fine and is tracked nowhere: the deliverables
+   * panel still listed the original two items, so the extra reel had no row, no
+   * status and nothing to submit against. A new requirement that cannot be
+   * delivered against is a new requirement in name only.
+   */
+  { key: 'contentItems', label: 'Deliverable list', kind: 'items' },
   { key: 'deadline', label: 'Deadline', kind: 'date' },
   { key: 'startDate', label: 'Start date', kind: 'date' },
   { key: 'revisionsAllowed', label: 'Included revisions', kind: 'number', min: 0, max: 20 },
@@ -55,14 +80,32 @@ const FIELDS = [
  */
 export const FIELD_LABEL = Object.fromEntries(FIELDS.map((f) => [f.key, f.label]));
 
+/**
+ * What kind of change this is.
+ *
+ * Deliberately not a free-text box: the category decides which machinery runs,
+ * and it is also the sentence a party reads when deciding whether "a small
+ * tweak" is actually a second deliverable.
+ */
+const CATEGORIES = [
+  { value: 'additional_deliverable', label: 'Additional deliverable', hint: 'Another reel, another story, another post' },
+  { value: 'new_platform', label: 'New platform', hint: 'The same work, somewhere it was not agreed for' },
+  { value: 'creative_direction', label: 'Creative direction', hint: 'A different concept, not a fix to this one' },
+  { value: 'usage_rights', label: 'Usage rights', hint: 'Wider or longer use than agreed' },
+  { value: 'timeline', label: 'Timeline', hint: 'A new start date or deadline' },
+  { value: 'other', label: 'Something else', hint: '' },
+];
+
 export default function ChangeRequestPanel({
-  open, onClose, deal, role, binding, pending, onChanged,
+  open, onClose, deal, role, binding, pending, onChanged, countering, onCounter,
 }) {
   const toast = useToast();
   const [busy, setBusy] = useState('');
   const [picked, setPicked] = useState([]);
   const [values, setValues] = useState({});
   const [reason, setReason] = useState('');
+  const [category, setCategory] = useState('');
+  const [fee, setFee] = useState('');
 
   // The fee cannot move once the money is held — the server refuses it, and an
   // editor that offers the field anyway is an invitation to a 422.
@@ -79,24 +122,36 @@ export default function ChangeRequestPanel({
 
   const set = (key, value) => setValues((v) => ({ ...v, [key]: value }));
 
+  const feeAmount = Number(fee || 0);
+
   const issues = useMemo(() => {
     const out = [];
+    if (!category) out.push('Say what kind of change this is.');
     if (!picked.length) out.push('Pick at least one term to change.');
     if (reason.trim().length < 10) out.push('Say why — at least a sentence.');
+    if (fee && !(Number(fee) >= 0)) out.push('The additional fee must be a number.');
     if (picked.includes('startDate') && picked.includes('deadline')
       && values.startDate && values.deadline && values.startDate > values.deadline) {
       out.push('Work cannot start after the deadline it is due.');
     }
     return out;
-  }, [picked, values, reason]);
+  }, [picked, values, reason, category, fee]);
 
   async function send() {
     setBusy('send');
     try {
       const changes = Object.fromEntries(picked.map((k) => [k, values[k]]));
-      await api.proposeChangeRequest(deal._id, changes, reason.trim());
-      toast.push('Change request sent — nothing changes unless they accept', 'success');
-      setPicked([]); setValues({}); setReason('');
+      await api.proposeChangeRequest(deal._id, {
+        changes,
+        reason: reason.trim(),
+        category,
+        ...(role === 'brand' && feeAmount > 0 ? { fee: feeAmount } : {}),
+        ...(countering?._id ? { supersedes: countering._id } : {}),
+      });
+      toast.push(countering
+        ? 'Counter sent — nothing changes unless they accept'
+        : 'Change request sent — nothing changes unless they accept', 'success');
+      setPicked([]); setValues({}); setReason(''); setCategory(''); setFee('');
       onChanged?.();
       onClose?.();
     } catch (e) {
@@ -111,6 +166,32 @@ export default function ChangeRequestPanel({
     try {
       await api.respondChangeRequest(deal._id, pending._id, accept);
       toast.push(accept ? 'Change accepted — the terms are amended' : 'Change declined', 'success');
+      onChanged?.();
+    } catch (e) {
+      toast.push(e.message, 'error');
+    } finally {
+      setBusy('');
+    }
+  }
+
+  /**
+   * The additional fee, once the change is accepted.
+   *
+   * Nothing is marked paid here: returning from checkout is not confirmation —
+   * the signature-verified webhook is, and it applies the amendment. This
+   * refreshes and shows whatever is true.
+   */
+  async function payFee() {
+    setBusy('pay');
+    try {
+      const { data } = await api.changeRequestPaymentSession(deal._id, pending._id);
+      if (data.gateway === 'mock') {
+        toast.push('Mock mode: no real payment was taken', 'info');
+      } else {
+        const result = await openCashfreeCheckout(data.paymentSessionId);
+        if (!result.ok) { toast.push(result.message, 'error'); setBusy(''); return; }
+      }
+      toast.push('Payment submitted — the change applies once the gateway confirms it', 'info');
       onChanged?.();
     } catch (e) {
       toast.push(e.message, 'error');
@@ -135,18 +216,39 @@ export default function ChangeRequestPanel({
   /* ── a request waiting on someone ──────────────────────────────────────── */
   if (pending) {
     const mine = pending.proposedByRole === role;
+    const awaiting = pending.status === 'awaiting_payment';
+    const cat = CATEGORIES.find((c) => c.value === pending.category);
+    const feeDue = pending.fee?.amount ?? 0;
+
     return (
       <section className="card p-5">
         <div className="flex flex-wrap items-center justify-between gap-3 mb-2">
-          <h3 className="font-display font-bold text-ink">Change requested</h3>
-          <span className="pill-live">{mine ? 'Waiting on them' : 'Needs your answer'}</span>
+          <h3 className="font-display font-bold text-ink">
+            {awaiting ? 'Change agreed — awaiting payment' : 'Change requested'}
+          </h3>
+          <span className={awaiting ? 'pill-money' : 'pill-live'}>
+            {awaiting
+              ? (role === 'brand' ? 'Your payment' : 'Waiting on the brand')
+              : mine ? 'Waiting on them' : 'Needs your answer'}
+          </span>
         </div>
 
+        {/* What kind of change, in the vocabulary both parties chose from. */}
+        {cat && (
+          <p className="text-xs font-semibold text-brand-700 mb-1.5">
+            New requirement · {cat.label}
+            {pending.version > 1 && <span className="text-muted font-normal"> · version {pending.version}</span>}
+          </p>
+        )}
+
         <p className="text-xs text-muted leading-relaxed mb-3.5">
-          {mine
-            ? 'The agreed terms stand unless they accept this.'
-            : `The ${pending.proposedByRole} has asked to change the agreed terms. `
-              + 'Nothing changes unless you accept.'}
+          {awaiting
+            ? 'The agreed terms still stand. This change comes into force when the additional '
+              + 'fee is in escrow — work does not start on a promise.'
+            : mine
+              ? 'The agreed terms stand unless they accept this.'
+              : `The ${pending.proposedByRole} has asked for work outside the agreed scope. `
+                + 'Nothing changes unless you accept.'}
         </p>
 
         <dl className="space-y-2">
@@ -164,19 +266,59 @@ export default function ChangeRequestPanel({
           ))}
         </dl>
 
+        {/* The additional fee, on its own line — it is a separate payment. */}
+        {feeDue > 0 && (
+          <div className="panel-money mt-3.5">
+            <div className="flex items-baseline justify-between gap-3">
+              <span className="text-sm font-semibold text-money-700">Additional fee</span>
+              <Money amount={feeDue} />
+            </div>
+            <p className="text-xs text-muted mt-1.5 leading-relaxed">
+              Paid into escrow on top of the agreed value, and released with it. It is
+              recorded against this change, not folded into the original fee.
+            </p>
+          </div>
+        )}
+
         {pending.reason && (
           <p className="text-sm text-muted mt-3.5 leading-relaxed break-words">“{pending.reason}”</p>
         )}
 
         <div className="flex flex-wrap gap-2 mt-4">
-          {mine ? (
+          {awaiting ? (
+            role === 'brand' ? (
+              <button onClick={payFee} disabled={!!busy} className="btn-money">
+                {busy === 'pay'
+                  ? <><Spinner className="w-4 h-4" /> Opening checkout…</>
+                  : <>Pay the additional fee · <Money amount={feeDue} className="text-sm" /></>}
+              </button>
+            ) : (
+              <p className="text-xs text-muted leading-relaxed">
+                Waiting for the brand to pay. You are not committed to the extra work until
+                the money is in escrow.
+              </p>
+            )
+          ) : mine ? (
             <button onClick={withdraw} disabled={!!busy} className="btn-ghost">
               {busy === 'withdraw' ? <Spinner className="w-4 h-4" /> : 'Withdraw the request'}
             </button>
           ) : (
             <>
               <button onClick={() => respond(true)} disabled={!!busy} className="btn-cta">
-                {busy === 'accept' ? <Spinner className="w-4 h-4" /> : 'Accept the change'}
+                {busy === 'accept'
+                  ? <Spinner className="w-4 h-4" />
+                  : feeDue > 0 ? 'Accept — brand pays next' : 'Accept the change'}
+              </button>
+              {/*
+                Counter, rather than decline-and-start-again. The reply is a new
+                version that supersedes this one, so the negotiation reads as a
+                sequence instead of two unrelated asks.
+              */}
+              <button
+                onClick={() => onCounter?.(pending)} disabled={!!busy}
+                className="btn-outline"
+              >
+                Counter
               </button>
               <button
                 onClick={() => respond(false)} disabled={!!busy}
@@ -197,7 +339,7 @@ export default function ChangeRequestPanel({
       open={open}
       onClose={busy ? undefined : onClose}
       dismissible={!busy}
-      title="Request a change"
+      title={countering ? 'Counter the change' : 'Request a change'}
       footer={(
         <div className="flex items-center justify-end gap-2">
           <button onClick={onClose} disabled={!!busy} className="btn-ghost">Cancel</button>
@@ -214,10 +356,40 @@ export default function ChangeRequestPanel({
     >
       <div className="space-y-5">
         <p className="text-sm text-muted leading-relaxed">
-          These terms are agreed, so nothing here takes effect until the{' '}
-          {role === 'brand' ? 'creator' : 'brand'} accepts. Pick only what needs to move —
-          everything you leave alone stays exactly as agreed.
+          {countering
+            ? 'Your answer is a new version of their request — theirs stays on the record, and '
+              + 'nothing takes effect until they accept yours.'
+            : `These terms are agreed, so nothing here takes effect until the ${
+              role === 'brand' ? 'creator' : 'brand'} accepts. Pick only what needs to move — `
+              + 'everything you leave alone stays exactly as agreed.'}
         </p>
+
+        {/*
+          The distinction, asked before anything else. A change request is for
+          work outside the agreed scope; a fix to work already delivered is a
+          revision and runs on the included rounds instead.
+        */}
+        <SubGroup
+          title="What kind of change"
+          hint="This is for work outside the agreed scope. A fix to what was delivered is a revision."
+        >
+          <div className="space-y-1.5">
+            {CATEGORIES.map((c) => {
+              const on = c.value === category;
+              return (
+                <button
+                  key={c.value} type="button" onClick={() => setCategory(c.value)}
+                  aria-pressed={on}
+                  className={`w-full text-left rounded-xl2 border p-3 focusable transition-colors ${
+                    on ? 'border-brand-300 bg-brand-50' : 'border-line hover:bg-bg'}`}
+                >
+                  <span className="block text-sm font-medium text-ink">{c.label}</span>
+                  {c.hint && <span className="block text-xs text-muted mt-0.5">{c.hint}</span>}
+                </button>
+              );
+            })}
+          </div>
+        </SubGroup>
 
         <SubGroup title="What should change">
           <div className="flex flex-wrap gap-1.5">
@@ -235,8 +407,9 @@ export default function ChangeRequestPanel({
           </div>
           {escrowFunded && (
             <p className="text-xs text-muted leading-relaxed">
-              The collaboration value cannot be changed once escrow is funded. Extra paid
-              scope goes through additional terms instead.
+              The agreed value cannot be rewritten once escrow holds it — that would leave
+              the money and the agreement disagreeing. Extra work is paid for with the
+              additional fee below, collected and recorded on its own.
             </p>
           )}
         </SubGroup>
@@ -251,6 +424,30 @@ export default function ChangeRequestPanel({
                 </p>
               </div>
             ))}
+          </SubGroup>
+        )}
+
+        {/* The fee. Brand-only: a creator invoicing through this form would put
+            "who owes what" in two directions at once. */}
+        {role === 'brand' && (
+          <SubGroup
+            title="Additional fee"
+            hint="Leave it empty if this change costs nothing — a deadline move, a correction."
+          >
+            <NumberField
+              id="cr-fee"
+              label="Extra payment for this work"
+              value={fee}
+              onChange={setFee}
+              min={0}
+            />
+            {feeAmount > 0 && (
+              <p className="text-xs text-muted leading-relaxed">
+                Collected separately once the creator accepts, on top of the agreed value,
+                and recorded against this change. The extra work starts when it clears —
+                not when they accept.
+              </p>
+            )}
           </SubGroup>
         )}
 
@@ -272,8 +469,8 @@ export default function ChangeRequestPanel({
         </div>
 
         {issues.length > 0 && (
-          <ul className="rounded-xl2 border border-money-200 bg-money-50 p-3.5 space-y-1">
-            {issues.map((i) => <li key={i} className="text-xs text-money-800">{i}</li>)}
+          <ul className="rounded-xl2 border border-money-100 bg-money-50 p-3.5 space-y-1">
+            {issues.map((i) => <li key={i} className="text-xs text-money-700">{i}</li>)}
           </ul>
         )}
       </div>
@@ -293,7 +490,65 @@ function seedFor(key, binding) {
       whitelisting: Boolean(v?.whitelisting),
     };
   }
+  // The list starts as what is agreed, so a change is an edit to it rather than
+  // a blank slate the brand has to retype the original lines into.
+  if (key === 'contentItems') return (Array.isArray(v) ? v : []).map((i) => ({ ...i }));
   return v ?? (key === 'amount' || key === 'revisionsAllowed' ? null : '');
+}
+
+/** The agreed deliverable lines, edited as formats and quantities. */
+function ItemsEditor({ value = [], onChange }) {
+  const items = Array.isArray(value) ? value : [];
+  const setQty = (type, quantity) => onChange(items.map(
+    (i) => (i.contentType === type ? { ...i, quantity } : i),
+  ));
+  const toggle = (type) => onChange(
+    items.some((i) => i.contentType === type)
+      ? items.filter((i) => i.contentType !== type)
+      : [...items, { contentType: type, quantity: 1 }],
+  );
+
+  return (
+    <div>
+      <span className="field-label">Deliverable list</span>
+      <div className="flex flex-wrap gap-1.5 mt-1.5">
+        {ALL_CONTENT_TYPES.map((t) => {
+          const on = items.some((i) => i.contentType === t);
+          return (
+            <button
+              key={t} type="button" onClick={() => toggle(t)} aria-pressed={on}
+              className={`chip transition-colors focusable ${on ? '!bg-brand-600 !text-white' : 'hover:!bg-bg'}`}
+            >
+              {t}
+            </button>
+          );
+        })}
+      </div>
+      {items.length > 0 && (
+        <div className="mt-3 space-y-2">
+          {items.map((i) => (
+            <div key={i.contentType} className="flex items-center gap-3">
+              <span className="text-sm text-ink flex-1 min-w-0 truncate">{i.contentType}</span>
+              <label className="sr-only" htmlFor={`cr-qty-${i.contentType}`}>
+                {`How many ${i.contentType}`}
+              </label>
+              <input
+                id={`cr-qty-${i.contentType}`}
+                type="number" min={1} max={500}
+                value={i.quantity ?? 1}
+                onChange={(e) => setQty(i.contentType, Number(e.target.value))}
+                className="field w-20 text-center tnum"
+              />
+            </div>
+          ))}
+        </div>
+      )}
+      <p className="text-[11px] text-muted mt-2 leading-relaxed">
+        This is the list the creator submits against. Adding a line here is what makes the
+        extra work trackable rather than a sentence in the brief.
+      </p>
+    </div>
+  );
 }
 
 function Editor({ field, value, onChange }) {
@@ -315,6 +570,10 @@ function Editor({ field, value, onChange }) {
       />
     );
   }
+  if (field.kind === 'items') {
+    return <ItemsEditor value={value} onChange={onChange} />;
+  }
+
   if (field.kind === 'usage') {
     const u = value ?? {};
     return (

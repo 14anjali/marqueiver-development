@@ -125,12 +125,26 @@ function makeStore() {
     async findOneAndUpdate() { return creators[0]; },
   };
 
+  /**
+   * A brand that does not exist.
+   *
+   * The mirror now resolves creator OR brand via `resolveSocialProfile`, which
+   * queries both models. Leaving BrandProfile real meant the genuine Mongoose
+   * model ran against this file's fake `'u1'` user id and threw a CastError, so
+   * the fake has to cover everything the code under test touches — not only the
+   * parts this scenario exercises.
+   */
+  const BrandProfile = {
+    findOne() { return makeQuery(() => [], true); },
+    async findOneAndUpdate() { return null; },
+  };
+
   const User = {
     _rows: users,
     async findByIdAndUpdate(id, update) { users.push({ id, update }); },
   };
 
-  return { FacebookPage, CreatorProfile, User, pages, creators, users };
+  return { FacebookPage, CreatorProfile, BrandProfile, User, pages, creators, users };
 }
 
 /** The Pages "Facebook" says this person administers. */
@@ -158,11 +172,13 @@ const run = (handler, req) => new Promise((resolve, reject) => {
   const res = { statusCode: 200, headers: {} };
   res.status = (c) => { res.statusCode = c; return res; };
   res.set = (k, v) => { res.headers[k] = v; return res; };
-  res.json = (body) => { resolve(body?.data); return res; };
-
+  // A watchdog, not an assertion: everything here is in memory, so the only way
+  // to reach it is a handler that genuinely never settles. 15s rather than 5s
+  // because a starved CI container once tripped the shorter one on a test that
+  // passes on every other run.
   const timer = setTimeout(
     () => reject(new Error('handler never called res.json() or next()')),
-    5000,
+    15000,
   );
   const settle = (fn) => (value) => { clearTimeout(timer); fn(value); };
 
@@ -194,6 +210,7 @@ test('Facebook multi-Page flow, through the real controller', { skip: !MODULE_MO
     ...realModels,
     FacebookPage: store.FacebookPage,
     CreatorProfile: store.CreatorProfile,
+    BrandProfile: store.BrandProfile,
     User: store.User,
   } });
 
