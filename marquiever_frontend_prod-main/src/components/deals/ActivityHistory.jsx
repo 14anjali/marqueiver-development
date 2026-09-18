@@ -166,8 +166,100 @@ export function activityEvents({ deal, payments = [] }) {
     .sort((a, b) => new Date(b.at) - new Date(a.at));
 }
 
-export default function ActivityHistory({ deal, payments = [] }) {
-  const events = activityEvents({ deal, payments });
+/** Labels for the recorded actions. The server's keys, spelled for a reader. */
+const ACTION_LABEL = {
+  'deal.created': 'Collaboration created',
+  'deal.state_changed': 'Status changed',
+  'offer.posted': 'Proposal sent',
+  'offer.accepted': 'Proposal accepted',
+  'offer.rejected': 'Proposal rejected',
+  'terms.confirmed': 'Terms confirmed',
+  'payment.created': 'Payment started',
+  'payment.verified': 'Payment verified',
+  'payment.failed': 'Payment failed',
+  'escrow.released': 'Escrow released',
+  'payout.initiated': 'Payout initiated',
+  'payout.paid': 'Creator paid',
+  'payout.failed': 'Payout failed',
+  'submission.sent': 'Work submitted',
+  'submission.approved': 'Work approved',
+  'revision.requested': 'Revision requested',
+  'change_request.proposed': 'Change requested',
+  'change_request.answered': 'Change request answered',
+  'dispute.raised': 'Dispute raised',
+  'dispute.stage': 'Dispute stage changed',
+  'dispute.resolved': 'Dispute resolved',
+  'review.posted': 'Review posted',
+  'application.decided': 'Application decided',
+};
+
+const KIND_FOR = {
+  payment: 'money', payout: 'money', escrow: 'money',
+  submission: 'work', revision: 'work',
+  offer: 'terms', terms: 'terms', change_request: 'terms',
+  dispute: 'bad',
+};
+
+const readable = (s) => String(s ?? '').replace(/_/g, ' ');
+
+/**
+ * A recorded entry, in the same shape the derived events use.
+ *
+ * Two things the merge could never carry: the person's name, and what the state
+ * was before. Both are rendered where they exist and simply absent where they
+ * do not — an entry that says "by the brand" because nobody was recorded is
+ * worse than one that says nothing.
+ */
+function fromRecord(e) {
+  const family = String(e.action).split('.')[0];
+  const title = ACTION_LABEL[e.action] ?? readable(e.action);
+
+  /*
+    A summary that just restates the title is noise. The recorder writes one for
+    every entry because most of them say something the label cannot — "Revised
+    work submitted (round 1)", "Every deliverable approved" — but for a plain
+    act the two are the same sentence twice.
+  */
+  const detail = e.summary && e.summary !== title ? e.summary : '';
+  const move = e.fromState && e.toState
+    ? `${readable(e.fromState)} → ${readable(e.toState)}`
+    : '';
+  const moveIsSummary = move && detail === `${e.fromState} → ${e.toState}`;
+
+  return {
+    kind: KIND_FOR[family] ?? 'state',
+    title,
+    /*
+      Nobody at Marqueiver verified a payment — the gateway did, on a webhook,
+      at three in the morning. "by Marqueiver" reads as a person and invites the
+      question of which one, so a system act says what it was: automatic.
+    */
+    by: e.actorName || (e.actorRole === 'system' ? null : readable(e.actorRole)),
+    automatic: e.actorRole === 'system' && !e.actorName,
+    at: e.at,
+    amount: typeof e.meta?.amount === 'number' ? e.meta.amount : undefined,
+    note: move
+      ? (moveIsSummary || !detail ? move : `${move} · ${detail}`)
+      : detail,
+    entity: e.entity?.label || null,
+  };
+}
+
+export default function ActivityHistory({ deal, payments = [], recorded = null }) {
+  /*
+    The recorded log where it covers the whole collaboration, the derived merge
+    otherwise.
+
+    Not both: showing a recorded entry and a derived one for the same act would
+    make the history look like the thing happened twice, which on a payment is
+    the worst possible misreading. `complete` is the server's answer to "does
+    this log start at the beginning", and only then is it the whole story.
+  */
+  const useRecord = recorded?.complete && recorded.entries?.length > 0;
+
+  const events = useRecord
+    ? [...recorded.entries].map(fromRecord).sort((a, b) => new Date(b.at) - new Date(a.at))
+    : activityEvents({ deal, payments });
 
   return (
     <section className="card p-5">
@@ -192,6 +284,8 @@ export default function ActivityHistory({ deal, payments = [] }) {
                     <span className="text-sm text-ink">
                       <span className="font-medium">{e.title}</span>
                       {e.by && <span className="text-muted"> · by {e.by}</span>}
+                      {e.automatic && <span className="text-muted"> · automatic</span>}
+                      {e.entity && <span className="text-muted"> · {e.entity}</span>}
                     </span>
                     {/*
                       Every event that moved money says how much. The field was

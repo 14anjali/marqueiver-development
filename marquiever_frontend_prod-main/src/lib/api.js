@@ -542,6 +542,13 @@ export const api = {
     req(`/api/deals/${dealId}/disputes`, { method: 'POST', body: payload }),
   /** The full collaboration record, assembled for a dispute. */
   dealEvidence: (dealId) => req(`/api/deals/${dealId}/evidence`),
+  /**
+   * The recorded history: action, who, when, and the state it moved from and
+   * to. Comes back with `complete: false` for collaborations that started
+   * before the log existed — the workspace then falls back to deriving the
+   * history from the deal and its payments, as it always did.
+   */
+  dealActivity: (dealId) => req(`/api/deals/${dealId}/activity`),
   reviewsForUser: (userId) => req(`/api/reviews/user/${userId}`),
   notifications: (unread = false) => req(`/api/notifications${unread ? '?unread=true' : ''}`),
   markNotificationsRead: (ids) => req('/api/notifications/read', { method: 'POST', body: { ids } }),

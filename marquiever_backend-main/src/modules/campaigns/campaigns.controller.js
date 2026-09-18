@@ -19,7 +19,18 @@ import { INCLUDED_REVISIONS } from '../../models/Deal.js';
 import { notify } from '../notifications/notifications.service.js';
 import { openThread } from '../deals/negotiation.service.js';
 import { campaignClosureReadiness } from '../deals/completion.service.js';
+import { notifyEvent } from '../notifications/notification.catalog.js';
+import { recordAsync } from '../activity/activity.service.js';
+
 import { transitionDeal } from '../deals/deals.service.js';
+
+/** The creator's name as the brand sees it, for a notification and a log line. */
+async function creatorDisplayName(userId) {
+    const p = await CreatorProfile.findOne({ user: userId }).select('displayName').lean()
+        .catch(() => null);
+    return p?.displayName || 'The creator';
+}
+
 
 /** Re-exported so `campaigns.routes.js` wires validation from one module. */
 export { applicationSchema };
@@ -659,6 +670,31 @@ export const applyToCampaign = catchAsync(async (req, res) => {
         data: { campaignId: campaign.id, dealId: deal.id },
     }).catch(() => void 0);
 
+    /*
+      And the creator's own acknowledgement.
+
+      The brand was told and the applicant was not, so the only confirmation a
+      creator had that their application existed was the page they were already
+      looking at. An application is a piece of unpaid work — the moment it lands
+      is worth recording somewhere they can come back to.
+    */
+    await notifyEvent('application_received_creator', {
+        user: req.auth.sub,
+        context: { campaignTitle: campaign.title },
+        data: { campaignId: campaign.id, dealId: deal.id },
+    });
+
+    recordAsync({
+        dealId: String(deal._id),
+        campaignId: String(campaign._id),
+        action: 'application.decided',
+        actorId: req.auth.sub,
+        actorRole: 'creator',
+        toState: 'applied',
+        entity: { kind: 'application', label: campaign.title },
+        summary: `Applied to "${campaign.title}"`,
+    });
+
     const saved = campaign.applicants[campaign.applicants.length - 1];
     created(res, { applied: true, application: shapeApplication(saved) });
 });
@@ -780,6 +816,41 @@ export const decideApplicant = catchAsync(async (req, res) => {
         body: req.body.message ? `${NOTICE.body} ${req.body.message}` : NOTICE.body,
         data: { campaignId: campaign.id, dealId: deal?.id },
     }).catch(() => void 0);
+
+    /*
+      The brand's own confirmation of what it just did.
+
+      Its own action, so there is already a result on screen — but a shortlist
+      of nine creators decided over a week is a thing a brand later has to
+      reconstruct, and the notification list is where the dates are.
+    */
+    const creatorName = await creatorDisplayName(req.params.creatorId);
+    const confirm = {
+        user: campaign.brand,
+        context: { campaignTitle: campaign.title, creatorName },
+        data: { campaignId: campaign.id, dealId: deal?.id },
+    };
+    /*
+      Two calls rather than one with the key behind a ternary.
+      
+      Both keys are then literal at the call site, which is what makes "does
+      anything send this event" answerable — by a test, and by whoever greps
+      for it next.
+    */
+    if (next === 'shortlisted') await notifyEvent('creator_shortlisted_brand', confirm);
+    if (next === 'selected') await notifyEvent('creator_selected_brand', confirm);
+
+    recordAsync({
+        dealId: deal ? String(deal._id) : undefined,
+        campaignId: String(campaign._id),
+        action: 'application.decided',
+        actorId: req.auth.sub,
+        actorRole: 'brand',
+        fromState: current,
+        toState: next,
+        entity: { kind: 'application', label: creatorName },
+        summary: `${creatorName} — ${next.replace(/_/g, ' ')}`,
+    });
 
     ok(res, { campaign, deal });
 });

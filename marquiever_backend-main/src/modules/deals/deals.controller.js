@@ -37,6 +37,8 @@ import { notify, dealPayload } from '../notifications/notifications.service.js';
 import { DEAL_STATES } from '../../../shared/types.js';
 import { raiseDispute, disputeView, evidenceBundle } from './disputes.service.js';
 import { DISPUTE_REASONS } from '../../models/Dispute.js';
+import { notifyEvent } from '../notifications/notification.catalog.js';
+import { recordAsync, activityFor } from '../activity/activity.service.js';
 /**
  * Route 2's entry point: a brand found a creator in discovery and is sending
  * them a requirement.
@@ -394,9 +396,20 @@ export const submitWork = catchAsync(async (req, res) => {
      * not a reason to forget it happened. A counter a resubmission could reset
      * would hand the brand unlimited free rounds.
      */
+    /*
+      The round this submission answers, taken from the revision row itself.
+
+      Deliberately NOT `deal.revisionCount`: a test asserts that identifier never
+      appears in this handler, because a submission path that can touch the
+      counter is a submission path that can reset it — which would hand a brand
+      unlimited free rounds. Reading it here would be harmless and the gate
+      would still be right to refuse, so the round comes from the record that
+      already carries it.
+    */
+    let answeredRound = null;
     if (deal.state === 'revision') {
         const added = deal.workSubmissions[deal.workSubmissions.length - 1];
-        resolveOpenRevision(deal, added?._id);
+        answeredRound = resolveOpenRevision(deal, added?._id)?.round ?? null;
     }
 
     // Policy 5.3 — the Brand's 7-day review window opens now. The scheduler
@@ -411,10 +424,59 @@ export const submitWork = catchAsync(async (req, res) => {
 
     await deal.save();
 
+    // Read before the transition, which is what moves it to `submitted`.
+    const wasRevision = deal.state === 'revision';
+
     const updated = await transitionDeal({
         dealId: deal.id, to: 'submitted', actor: 'creator', actorId: req.auth.sub,
         note: late ? 'Deliverables submitted (late)' : 'Deliverables submitted',
     });
+
+    /*
+      The creator's own confirmation.
+
+      `afterTransition` tells the brand — that is the party who has to act. This
+      is the other half: the creator has just handed over work and the only
+      thing they can do next is wait, so the useful fact is that it arrived and
+      how long the brand has.
+    */
+    await notifyEvent('deliverable_submitted_creator', {
+        user: deal.creator,
+        context: { dealTitle: deal.title, reviewDays: REVIEW_WINDOW_DAYS },
+        data: dealPayload(updated),
+    });
+
+    /*
+      A resubmission is not the same event as a first submission, and the brand
+      reads it differently: it is the answer to a revision they asked for, and
+      it carries the round number so they can tell which.
+    */
+    if (wasRevision) {
+        await notifyEvent('revision_submitted_brand', {
+            user: deal.brand,
+            context: {
+                dealTitle: deal.title,
+                creatorName: 'The creator',
+                round: answeredRound ?? 1,
+            },
+            data: dealPayload(updated),
+        });
+    }
+
+    recordAsync({
+        dealId: String(deal._id),
+        campaignId: deal.campaign ? String(deal.campaign) : undefined,
+        action: 'submission.sent',
+        actorId: req.auth.sub,
+        actorRole: 'creator',
+        entity: {
+            kind: 'submission',
+            label: deal.workSubmissions?.at(-1)?.deliverable?.label ?? '',
+        },
+        summary: wasRevision ? `Revised work submitted (round ${answeredRound ?? 1})` : 'Work submitted',
+        meta: { late, round: answeredRound ?? 0 },
+    });
+
     ok(res, updated);
 });
 
@@ -604,6 +666,34 @@ export const reviewSubmission = catchAsync(async (req, res) => {
             : `"${deal.title}" — ${submission.deliverable?.label ?? 'your submission'} was approved.`,
         data: dealPayload(deal),
     }).catch(() => void 0);
+
+    /*
+      Approving the last deliverable is what makes the balance payable, and
+      nothing told the brand so. They approved some work and the collaboration
+      appeared to stop — the remaining half sat there unasked-for, which is the
+      single most common way a 50/50 collaboration stalls.
+    */
+    if (allApproved) {
+        const sched = deal.escrow?.schedule?.balance;
+        if (sched?.amount > 0 && !sched.funded) {
+            await notifyEvent('payment_required', {
+                user: deal.brand,
+                context: { dealTitle: deal.title, amount: sched.amount },
+                data: dealPayload(deal),
+                channels: ['in_app', 'email'],
+            });
+        }
+    }
+
+    recordAsync({
+        dealId: String(deal._id),
+        campaignId: deal.campaign ? String(deal.campaign) : undefined,
+        action: 'submission.approved',
+        actorId: req.auth.sub,
+        actorRole: 'brand',
+        entity: { kind: 'submission', label: submission.deliverable?.label ?? '' },
+        summary: allApproved ? 'Every deliverable approved' : 'Submission approved',
+    });
 
     ok(res, {
         deal,
@@ -1281,4 +1371,24 @@ export const getEvidence = catchAsync(async (req, res) => {
     if (!isParty && req.auth.role !== 'admin') throw ApiError.forbidden('Not a party to this collaboration');
 
     ok(res, await evidenceBundle(req.params.id));
+});
+
+/**
+ * Everything that has happened to this collaboration.
+ *
+ * Returns the recorded log plus `complete`, which says whether the log covers
+ * the whole collaboration. A deal that started before the log existed has no
+ * early rows, and the workspace falls back to merging the original four sources
+ * rather than presenting a history that begins halfway through as though it
+ * were the whole one.
+ */
+export const getActivity = catchAsync(async (req, res) => {
+    const deal = await Deal.findById(req.params.id).select('brand creator').lean();
+    if (!deal) throw ApiError.notFound('Collaboration not found');
+
+    const me = req.auth.sub;
+    const isParty = String(deal.brand) === me || String(deal.creator) === me;
+    if (!isParty && req.auth.role !== 'admin') throw ApiError.forbidden('Not a party to this collaboration');
+
+    ok(res, await activityFor(req.params.id));
 });

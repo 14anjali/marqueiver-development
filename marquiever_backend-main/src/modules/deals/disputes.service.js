@@ -12,6 +12,7 @@ import { transitionDeal } from './deals.service.js';
 import { deliverableProgress } from './deliverables.service.js';
 import { timelineView } from './timeline.service.js';
 import { openDisputeFor } from './disputeHold.js';
+import { recordAsync } from '../activity/activity.service.js';
 
 /**
  * Disputes, and the hold that comes with one.
@@ -215,11 +216,26 @@ export async function raiseDispute({ dealId, actorId, actorRole, reason, detail,
 
 /** Append a stage and make it the current one. */
 async function appendStage(dispute, { stage, by = null, byRole = 'admin', note = '' }) {
+    const previous = dispute.stage;
     dispute.stage = stage;
     dispute.stages.push({ stage, at: new Date(), by, byRole, note });
     if (stage === 'settlement') dispute.settledAt = dispute.settledAt ?? new Date();
     if (stage === 'closed') dispute.closedAt = dispute.closedAt ?? new Date();
     await dispute.save();
+
+    recordAsync({
+        dealId: String(dispute.deal),
+        campaignId: dispute.campaign ? String(dispute.campaign) : undefined,
+        action: stage === 'raised' ? 'dispute.raised'
+            : stage === 'closed' ? 'dispute.resolved' : 'dispute.stage',
+        actorId: by ?? undefined,
+        actorRole: byRole,
+        fromState: previous === stage ? null : previous,
+        toState: stage,
+        entity: { kind: 'dispute', id: dispute._id, label: dispute.reason },
+        summary: note || DISPUTE_STAGE_LABELS[stage],
+    });
+
     return dispute;
 }
 

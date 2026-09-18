@@ -8,6 +8,7 @@ import { notify } from '../notifications/notifications.service.js';
 import { settleRelease, transitionDeal } from './deals.service.js';
 import { allDeliverablesApproved, outstandingDeliverables } from './deliverables.service.js';
 import { assertNoPaymentHold } from './disputeHold.js';
+import { recordAsync } from '../activity/activity.service.js';
 
 /**
  * Completion: the remaining payment, and getting the creator actually paid.
@@ -251,6 +252,16 @@ export async function confirmBalanceFunded(dealId, transactionId) {
         note: `Final payment received — ₹${sched.balance.amount}`,
         at: new Date(),
     });
+
+    recordAsync({
+        dealId: String(deal._id),
+        campaignId: deal.campaign ? String(deal.campaign) : undefined,
+        action: 'payment.verified',
+        actorRole: 'system',
+        entity: { kind: 'transaction', id: transactionId || undefined, label: 'Final payment' },
+        summary: `Final payment received — ₹${sched.balance.amount}`,
+        meta: { tranche: 'balance', amount: sched.balance.amount },
+    });
     await deal.save();
 
     await notify({
@@ -446,6 +457,16 @@ export async function confirmPayout({ transferId, status, reason }) {
         await txn.save();
     }
 
+    recordAsync({
+        dealId: String(deal._id),
+        campaignId: deal.campaign ? String(deal.campaign) : undefined,
+        action: 'payout.paid',
+        actorRole: 'system',
+        entity: { kind: 'payout', id: payout._id, label: payout.destinationMasked ?? '' },
+        summary: `₹${payout.netAmount} reached ${payout.destinationMasked ?? 'the creator'}`,
+        meta: { amount: payout.netAmount, attempt: payout.attempt },
+    });
+
     await notify({
         user: String(deal.creator),
         type: 'deal.payout_paid',
@@ -482,6 +503,18 @@ async function failPayout(payout, deal, reason) {
     payout.status = 'failed';
     payout.failureReason = reason;
     await payout.save();
+
+    recordAsync({
+        dealId: String(deal._id),
+        campaignId: deal.campaign ? String(deal.campaign) : undefined,
+        action: 'payout.failed',
+        actorRole: 'system',
+        fromState: 'processing',
+        toState: 'failed',
+        entity: { kind: 'payout', id: payout._id },
+        summary: `Payout failed — ${reason}`,
+        meta: { amount: payout.netAmount, attempt: payout.attempt },
+    });
 
     // The money is the creator's either way. Back on the balance it is visible,
     // withdrawable and impossible to mistake for lost.

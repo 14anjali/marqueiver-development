@@ -11,6 +11,8 @@ import { allDeliverablesApproved, outstandingDeliverables } from './deliverables
 import { ApiError } from '../../utils/apiError.js';
 import { resolveDeadlineOnStart, isLateAt, deliveryStatus } from './timeline.service.js';
 import { assertNoPaymentHold } from './disputeHold.js';
+import { recordAsync } from '../activity/activity.service.js';
+import { notifyEvent } from '../notifications/notification.catalog.js';
 import * as cashfree from '../../services/cashfree.service.js';
 import { notify, dealPayload } from '../notifications/notifications.service.js';
 import { templates } from '../notifications/notification.templates.js';
@@ -53,7 +55,7 @@ export async function transitionDeal(params) {
     if (!effect || effect === 'open_dispute' || effect === 'resolve_dispute') {
         applyStateFields(deal, { to, actor, actorId, note, disputeReason: params.disputeReason });
         await deal.save();
-        await afterTransition(deal, from, to);
+        await afterTransition(deal, from, to, { actor, actorId });
         return deal;
     }
     return runMoneyTransition(deal, { ...params, effect });
@@ -479,11 +481,11 @@ async function runMoneyTransition(deal, params) {
     finally {
         await session?.endSession();
     }
-    await afterTransition(deal, from, to);
+    await afterTransition(deal, from, to, { actor: params.actor, actorId: params.actorId });
     return deal;
 }
 
-async function afterTransition(deal, from, to) {
+async function afterTransition(deal, from, to, { actor, actorId } = {}) {
     const recipient = to === 'completed' || to === 'in_progress' ? deal.creator : deal.brand;
     const isMoneyEvent = to === 'in_progress' || to === 'completed';
     const msg = to === 'in_progress'
@@ -499,6 +501,41 @@ async function afterTransition(deal, from, to) {
         data: dealPayload(deal),
         channels: isMoneyEvent ? ['in_app', 'email', 'whatsapp'] : ['in_app'],
     }).catch(() => void 0);
+
+    /*
+      Completion is told to both sides.
+
+      This function has always picked one recipient per state, and for
+      `completed` that was the creator alone — so a brand's collaboration
+      finished, its money moved, and nothing told it. The other states each have
+      exactly one party who needs to act, and adding a second notification to
+      those would be noise; this one has two parties who both want to know it is
+      over.
+    */
+    if (to === 'completed') {
+        await notifyEvent('collaboration_completed_brand', {
+            user: deal.brand,
+            context: { dealTitle: deal.title },
+            data: dealPayload(deal),
+        });
+    }
+
+    /*
+      And the record. Every state this collaboration has been in, with what it
+      came from and who moved it — the deal's own `timeline` has carried the
+      first two for a long time, and never the person.
+    */
+    recordAsync({
+        dealId: String(deal._id),
+        campaignId: deal.campaign ? String(deal.campaign) : undefined,
+        action: 'deal.state_changed',
+        actorId: actorId ?? undefined,
+        actorRole: actor ?? 'system',
+        fromState: from,
+        toState: to,
+        entity: { kind: 'deal', id: deal._id, label: deal.title ?? '' },
+        summary: `${from} → ${to}`,
+    });
 }
 
 /**

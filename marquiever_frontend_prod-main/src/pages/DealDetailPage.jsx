@@ -156,6 +156,7 @@ export default function DealDetailPage() {
    * and, worse, two lists on screen that can disagree after a send.
    */
   const [payments, setPayments] = useState([]);
+  const [activity, setActivity] = useState(null);
   const [messages, setMessages] = useState(null);
 
   /**
@@ -188,6 +189,21 @@ export default function DealDetailPage() {
     } catch { setPayments([]); }
   };
 
+  /**
+   * The recorded history.
+   *
+   * Failing quietly is right here: the history is a record of what happened,
+   * not a thing to act on, and a collaboration that predates the log has none.
+   * `ActivityHistory` falls back to deriving it from the deal and its payments
+   * in both cases.
+   */
+  const loadActivity = async () => {
+    try {
+      const { data } = await api.dealActivity(id);
+      setActivity(data ?? null);
+    } catch { setActivity(null); }
+  };
+
   /** At most one request is ever open — the server refuses a second. */
   /*
     The live request comes from the server, which also decides `canRequest` from
@@ -211,6 +227,7 @@ export default function DealDetailPage() {
       setDeal(data);
       loadTerms();
       loadPayments();
+      loadActivity();
       loadDeliverables();
       api.getNegotiation(id)
         .then((n) => setNegotiationOffers(n.data?.offers ?? []))
@@ -550,7 +567,7 @@ export default function DealDetailPage() {
               supposed to be the record of the collaboration.
             */}
             <motion.section variants={withReducedMotion(rise, reduced)}>
-              <ActivityHistory deal={deal} payments={payments} />
+              <ActivityHistory deal={deal} payments={payments} recorded={activity} />
             </motion.section>
 
             {/*

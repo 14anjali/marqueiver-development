@@ -99,4 +99,7 @@ router.get('/:id/disputes', c.getDisputes);
 router.post('/:id/disputes', validate(c.raiseDisputeSchema), c.openDispute);
 router.get('/:id/evidence', c.getEvidence);
 
+/** The recorded history of this collaboration. */
+router.get('/:id/activity', c.getActivity);
+
 export default router;
