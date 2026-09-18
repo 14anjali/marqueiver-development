@@ -136,6 +136,28 @@ const creatorSchema = new Schema({
         ifsc: String,
         vpa: String,
     },
+    /**
+     * What brands say about working with this creator.
+     *
+     * The mirror of `BrandProfile.trust`, and kept on the profile rather than
+     * computed on read for the same reason: discovery sorts and filters on it,
+     * and a query that had to aggregate every review to rank a page of creators
+     * would be a collection scan per search.
+     *
+     * Recomputed from the reviews themselves whenever one is written, so it can
+     * be rebuilt from scratch and can never drift into being its own source of
+     * truth. `overall` is 0 until the first review — the scale starts at 1, so
+     * zero reads as "unrated", and `reviewCount` is what says which it is.
+     */
+    rating: {
+        overall: { type: Number, default: 0, index: true },
+        contentQuality: { type: Number, default: 0 },
+        communication: { type: Number, default: 0 },
+        timeliness: { type: Number, default: 0 },
+        professionalism: { type: Number, default: 0 },
+        reviewCount: { type: Number, default: 0 },
+    },
+
     creatorScore: { type: Number, default: 0 },
     responseTimeHrs: { type: Number, default: 24 },
     totalAudience: { type: Number, default: 0, index: true },

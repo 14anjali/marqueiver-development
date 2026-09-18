@@ -5,6 +5,7 @@ import { env } from '../../config/env.js';
 import { ok } from '../../utils/respond.js';
 import { User, Deal, Verification, Transaction, Review, AdminAuditLog, CreatorProfile, BrandProfile, Wallet, Campaign, } from '../../models/index.js';
 import { transitionDeal } from '../deals/deals.service.js';
+import { recomputeBrandTrust, recomputeCreatorRating } from '../reviews/reviews.controller.js';
 import { recordAudit } from '../../middleware/audit.js';
 import { notify } from '../notifications/notifications.service.js';
 import { signAccess, signRefresh } from '../../utils/tokens.js';
@@ -182,6 +183,19 @@ export const moderateReview = catchAsync(async (req, res) => {
         throw ApiError.notFound();
     review.hidden = req.body.hidden !== false;
     await review.save();
+
+    /*
+      Hiding a review has to move the score, or moderation does nothing.
+
+      The aggregates read `hidden: false`, so recomputing after the flip is what
+      actually removes an abusive review from the rating — without this the
+      review disappears from the profile page while still counting towards the
+      number printed at the top of it.
+    */
+    await (review.direction === 'creator_to_brand'
+        ? recomputeBrandTrust(String(review.target))
+        : recomputeCreatorRating(String(review.target)));
+
     await recordAudit({
         actor: req.auth.sub, action: 'review.moderate',
         entityType: 'Review', entityId: review._id, after: { hidden: review.hidden }, ip: req.ip,

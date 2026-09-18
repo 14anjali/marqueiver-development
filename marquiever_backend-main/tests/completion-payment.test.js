@@ -278,13 +278,18 @@ test('the wallet is debited before the transfer, and only if the money is there'
 /* ── 6. one creator finishing does not end everyone else's campaign ───────── */
 
 test('a campaign with a live collaboration stays open', () => {
-    const body = fn(COMPLETION, 'closeCampaignIfFinished');
+    // The conditions live in campaignClosureReadiness; closeCampaignIfFinished
+    // is what acts on them. Both halves are asserted so neither can drift.
+    const readiness = fn(COMPLETION, 'campaignClosureReadiness');
+    const close = fn(COMPLETION, 'closeCampaignIfFinished');
 
-    assert.match(body, /Deal\.countDocuments\(\{[\s\S]{0,160}state: \{ \$nin: TERMINAL \}/,
-        'closure has to count what is still running');
-    assert.match(body, /if \(active > 0\)[\s\S]{0,140}closed: false/,
-        'any live collaboration keeps the campaign open');
-    assert.match(body, /if \(campaign\.status !== 'open'\)[\s\S]{0,140}closed: false/,
+    assert.match(readiness, /const running = deals\.filter\(\(d\) => !TERMINAL\.includes\(d\.state\)\)/,
+        'closure has to work out what is still running');
+    assert.match(readiness, /key: 'collaborations'/,
+        'and a live collaboration has to be reported as a blocker');
+    assert.match(close, /if \(!readiness\.ready\)[\s\S]{0,140}closed: false/,
+        'any blocker keeps the campaign open');
+    assert.match(close, /if \(campaign\.status !== 'open'\)[\s\S]{0,140}closed: false/,
         'a campaign the brand already closed is not reopened or re-closed');
     assert.match(COMPLETION, /const TERMINAL = \['completed', 'cancelled', 'declined'\]/);
 

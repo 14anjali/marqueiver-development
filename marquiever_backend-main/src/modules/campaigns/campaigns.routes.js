@@ -14,6 +14,8 @@ router.get('/:id', c.getCampaign);
 // What is still missing before this campaign can be published. Owner-only, and
 // declared before the PATCH so the wizard's review step has one source of truth.
 router.get('/:id/readiness', c.getPublishReadiness);
+/** The other end of the same question: can this campaign close yet? */
+router.get('/:id/closure', c.getClosureReadiness);
 router.patch('/:id', validate(c.updateCampaignSchema), c.updateCampaign);
 // Draft/rejected → back into the review queue. Distinct from PATCH so that
 // saving an edit does not re-enter the queue on every keystroke.

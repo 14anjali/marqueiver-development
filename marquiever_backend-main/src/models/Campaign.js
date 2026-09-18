@@ -398,6 +398,13 @@ const campaignSchema = new Schema({
     /** Set when an approved campaign first became visible to creators. */
     publishedAt: Date,
 
+    /**
+     * When the campaign closed, whether by the brand or by the last
+     * collaboration finishing. `status` says that it is closed; this says when,
+     * which is what a brand looking back at last quarter's campaigns asks.
+     */
+    closedAt: Date,
+
     applicants: { type: [applicantSchema], default: [] },
 }, { timestamps: true });
 

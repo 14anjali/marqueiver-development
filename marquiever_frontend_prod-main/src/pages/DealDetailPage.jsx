@@ -17,6 +17,7 @@ import DeliverablesPanel from '../components/deals/DeliverablesPanel';
 import RevisionRounds from '../components/deals/RevisionRounds';
 import TimelinePanel from '../components/deals/TimelinePanel';
 import CompletionPayment from '../components/deals/CompletionPayment';
+import ReviewPanel from '../components/deals/ReviewPanel';
 import { MESSAGING_ALLOWED_STATES, MESSAGING_LOCK_REASON } from '../components/deals/messagingLock';
 import { Modal } from '../components/overlay';
 import { StatusPill, Money, SkeletonCard, SuccessMark } from '../components/feedback';
@@ -419,6 +420,22 @@ export default function DealDetailPage() {
                   dealId={deal.id ?? deal._id}
                   role={role}
                   state={deal.state}
+                  onUpdated={() => load()}
+                />
+              </motion.section>
+            )}
+
+            {/*
+              The review, once the collaboration is finished. Mounted only on
+              `completed` because that is the only state either side can write
+              in — offering the form earlier would be asking people to rate a
+              payment that has not happened.
+            */}
+            {deal.state === 'completed' && (
+              <motion.section variants={withReducedMotion(rise, reduced)}>
+                <ReviewPanel
+                  dealId={deal.id ?? deal._id}
+                  role={role}
                   onUpdated={() => load()}
                 />
               </motion.section>

@@ -522,6 +522,13 @@ export const api = {
   removeBrandPaymentMethod: (id) => req(`/api/payments/methods/${id}`, { method: 'DELETE' }),
 
   createReview: (dealId, payload) => req(`/api/reviews/deal/${dealId}`, { method: 'POST', body: payload }),
+  /**
+   * What this party may do about reviewing this collaboration: the criteria
+   * they are asked for, whichever review they have already written, and the
+   * other side's. The direction rules are decided on the server so the form
+   * cannot ask a brand to rate its own payment experience.
+   */
+  dealReviews: (dealId) => req(`/api/reviews/deal/${dealId}`),
   reviewsForUser: (userId) => req(`/api/reviews/user/${userId}`),
   notifications: (unread = false) => req(`/api/notifications${unread ? '?unread=true' : ''}`),
   markNotificationsRead: (ids) => req('/api/notifications/read', { method: 'POST', body: { ids } }),
@@ -576,6 +583,8 @@ export const api = {
    * brand sees is the one the publish gate actually enforces.
    */
   campaignReadiness: (id) => req(`/api/campaigns/${id}/readiness`),
+  /** Whether the campaign can close yet, and what is holding it open. */
+  campaignClosure: (id) => req(`/api/campaigns/${id}/closure`),
   /** Campaign and product imagery, through the existing upload-url endpoint. */
   campaignUploadUrl: (fileName, contentType) =>
     req('/api/users/me/logo-upload-url', { method: 'POST', body: { fileName, contentType, purpose: 'campaign' } }),

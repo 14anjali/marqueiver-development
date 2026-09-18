@@ -4,6 +4,7 @@ import AppPage from '../components/AppPage';
 import CampaignBrief from '../components/campaign/CampaignBrief';
 import ApplicationForm from '../components/campaign/ApplicationForm';
 import ApplicationStatus from '../components/campaign/ApplicationStatus.jsx';
+import CampaignClosure from '../components/campaign/CampaignClosure.jsx';
 import { StatusPill } from '../components/feedback';
 import { Check, X, ShieldCheck, ChevDown } from '../components/icons';
 import { api } from '../lib/api';
@@ -156,6 +157,13 @@ export default function CampaignDetailPage() {
             </Link>
           </div>
         )}
+
+        {/*
+          Closure, for the brand that owns this campaign. It renders nothing
+          until somebody has actually been hired — a campaign still collecting
+          applications has nothing to close out.
+        */}
+        {isBrand && <CampaignClosure campaignId={id} status={c.status} onUpdated={load} />}
 
         <CampaignBrief campaign={c} brand={c.brandSummary} />
       </div>

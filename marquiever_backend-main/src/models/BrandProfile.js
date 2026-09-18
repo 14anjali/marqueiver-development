@@ -85,11 +85,29 @@ const brandSchema = new Schema({
     contactPhone: String,
     location: { city: String, country: { type: String, default: 'India' } },
     socialAccounts: { type: [socialSchema], default: [] },
+    /**
+     * What creators say about working with this brand.
+     *
+     * `requirementClarity`, `paymentExperience` and `professionalism` are the
+     * criteria creators are asked for now. The three above them are the
+     * original set: brands have already earned those averages and they are
+     * still displayed, so they stay — they simply stop moving once the last
+     * review written against them is the last one there is.
+     *
+     * An average of zero means "nobody has rated this yet", not "rated zero" —
+     * the scale starts at 1 — so every surface that renders these has to check
+     * `reviewCount` before showing a number.
+     */
     trust: {
         paymentReliability: { type: Number, default: 0 },
         communication: { type: Number, default: 0 },
         campaignExperience: { type: Number, default: 0 },
         repeatCollaboration: { type: Number, default: 0 },
+
+        requirementClarity: { type: Number, default: 0 },
+        paymentExperience: { type: Number, default: 0 },
+        professionalism: { type: Number, default: 0 },
+
         overall: { type: Number, default: 0 },
         reviewCount: { type: Number, default: 0 },
     },

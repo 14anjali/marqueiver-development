@@ -18,6 +18,7 @@ import { creatorEligibility, applicationWindow } from './campaignEligibility.ser
 import { INCLUDED_REVISIONS } from '../../models/Deal.js';
 import { notify } from '../notifications/notifications.service.js';
 import { openThread } from '../deals/negotiation.service.js';
+import { campaignClosureReadiness } from '../deals/completion.service.js';
 import { transitionDeal } from '../deals/deals.service.js';
 
 /** Re-exported so `campaigns.routes.js` wires validation from one module. */
@@ -192,6 +193,30 @@ export const getPublishReadiness = catchAsync(async (req, res) => {
     if (!campaign) throw ApiError.notFound('Campaign not found');
     if (campaign.brand.toString() !== req.auth.sub) throw ApiError.forbidden();
     ok(res, publishReadiness(campaign));
+});
+
+/**
+ * Whether this campaign can close yet, and what is holding it open.
+ *
+ * The mirror of `publishReadiness` at the other end of a campaign's life: the
+ * brand asked to close it, or is watching it close itself, and either way the
+ * useful answer is which collaborations are not done rather than a blocked
+ * button. The conditions live in `completion.service.js` with the code that
+ * closes the campaign, so the panel and the closure can never disagree.
+ */
+export const getClosureReadiness = catchAsync(async (req, res) => {
+    const campaign = await Campaign.findById(req.params.id).lean();
+    if (!campaign) throw ApiError.notFound('Campaign not found');
+    if (campaign.brand.toString() !== req.auth.sub) throw ApiError.forbidden();
+
+    const readiness = await campaignClosureReadiness(campaign._id);
+    ok(res, {
+        ...readiness,
+        status: campaign.status,
+        closedAt: campaign.closedAt ?? null,
+        /** How many creators the brief asked for, for the brand's own reference. */
+        creatorsWanted: campaign.commercials?.creatorCount ?? null,
+    });
 });
 
 /**
@@ -475,6 +500,7 @@ export const updateCampaign = catchAsync(async (req, res) => {
         if (!['open', 'pending_review', 'draft'].includes(campaign.status))
             throw ApiError.unprocessable(`A ${campaign.status} campaign cannot be closed`);
         campaign.status = 'closed';
+        campaign.closedAt = new Date();
     }
 
     await campaign.save();

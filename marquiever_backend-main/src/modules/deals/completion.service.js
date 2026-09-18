@@ -545,21 +545,150 @@ function maskDestination(method) {
 /** Deals that are finished and can never move again. */
 const TERMINAL = ['completed', 'cancelled', 'declined'];
 
+/** A collaboration that never started owes nothing and delivered nothing. */
+const ABANDONED = ['cancelled', 'declined'];
+
 /**
- * Close the campaign — but only when nothing on it is still running.
+ * The four things that have to be true before a campaign closes.
  *
- * One creator finishing does not end a campaign that hired five. Closing it
- * would stop the others being managed as part of the campaign they belong to,
- * and would tell the brand a piece of work was over while four creators were
- * still shooting.
+ * One creator finishing does not end a campaign that hired five, and "the last
+ * deal reached a terminal state" is not the same as "this campaign is finished"
+ * either. A collaboration can be marked `completed` by an admin resolving a
+ * dispute while the creator has not been paid; a deliverable can sit unapproved
+ * on a deal whose deadline swept it closed. Closing on the state alone would
+ * tell a brand the work was over in both cases.
  *
- * So this counts, and it counts the *other* deals: a campaign closes on the last
- * one out. When collaborations remain, the campaign is left exactly as it was
- * and the count is returned so the workspace can say how many.
+ * So each condition is checked on its own and each one names what is blocking
+ * it, because "this campaign will not close" with no reason is a support ticket.
+ *
+ *   collaborations  nothing on the campaign is still running
+ *   payments        nothing is funded-but-unsettled, and every creator is paid
+ *   disputes        no open dispute, and nothing waiting on an admin
+ *   deliverables    every agreed deliverable on a finished deal was approved
+ *
+ * Deliberately NOT a condition: the number of creators the brand originally
+ * asked for. A campaign that wanted three and hired two is finished when those
+ * two are; holding it open for a slot the brand chose not to fill would mean it
+ * never closes on its own.
+ *
+ * Reviews are not a condition either. A review is written after the fact and
+ * either party may decline to write one, so waiting on reviews would leave a
+ * campaign open on the strength of somebody's silence.
+ */
+export async function campaignClosureReadiness(campaignId) {
+    const deals = await Deal.find({ campaign: campaignId })
+        .select('state escrow.funded escrow.amount escrow.releasedAt escrow.schedule '
+            + 'escrow.needsAdminReview dispute terms workSubmissions agreedTerms creator title')
+        .lean();
+
+    /* 1 — still running. */
+    const running = deals.filter((d) => !TERMINAL.includes(d.state));
+
+    /* 2 — money that was taken and has not landed anywhere final. */
+    const settled = deals.filter((d) => !ABANDONED.includes(d.state));
+
+    const unsettled = deals.filter((d) => {
+        // Funded and never released: the brand's money is still held, whether
+        // this deal completed or was cancelled with a refund outstanding.
+        if (d.escrow?.funded && !d.escrow?.releasedAt) return true;
+        // A 50/50 deal whose second half was never collected.
+        const bal = d.escrow?.schedule?.balance;
+        if (d.state === 'completed' && bal?.amount > 0 && !bal.funded) return true;
+        return false;
+    });
+
+    /*
+      And the creators themselves. Released escrow means the money left the
+      brand; only a confirmed payout means it reached the creator, and the whole
+      point of the completion work was that those are different moments.
+    */
+    const payouts = await Payout.find({ deal: { $in: settled.map((d) => d._id) } })
+        .select('deal status attempt').sort({ attempt: 1, createdAt: 1 }).lean();
+
+    const latestPayout = new Map();
+    for (const p of payouts) latestPayout.set(String(p.deal), p);
+
+    const unpaidCreators = settled.filter((d) => {
+        const p = latestPayout.get(String(d._id));
+        // No payout row at all means nothing was ever released on this deal —
+        // covered by `unsettled` above if money was taken, and nothing owed if
+        // it was not.
+        return p && p.status !== 'paid';
+    });
+
+    /* 3 — disputes, open or waiting on an admin. */
+    const disputed = deals.filter((d) => d.state === 'disputed'
+        || (d.dispute?.raisedAt && !d.dispute?.resolvedAt)
+        || d.escrow?.needsAdminReview);
+
+    /*
+      4 — deliverables that were agreed and never approved.
+
+      `outstandingDeliverables` rather than `allDeliverablesApproved`: the
+      latter answers false for a deal that has no agreed deliverables at all,
+      and a collaboration nobody itemised has nothing pending. What blocks a
+      closure is a deliverable that was asked for and not signed off.
+    */
+    const undelivered = settled.filter((d) => outstandingDeliverables(d).length > 0);
+
+    const blockers = [];
+    if (running.length) {
+        blockers.push({
+            key: 'collaborations',
+            count: running.length,
+            reason: running.length === 1
+                ? 'One collaboration is still running.'
+                : `${running.length} collaborations are still running.`,
+        });
+    }
+    if (unsettled.length || unpaidCreators.length) {
+        const n = new Set([...unsettled, ...unpaidCreators].map((d) => String(d._id))).size;
+        blockers.push({
+            key: 'payments',
+            count: n,
+            reason: unpaidCreators.length && !unsettled.length
+                ? `${n === 1 ? 'A creator has' : `${n} creators have`} not been paid yet.`
+                : `${n === 1 ? 'A payment is' : `${n} payments are`} not settled yet.`,
+        });
+    }
+    if (disputed.length) {
+        blockers.push({
+            key: 'disputes',
+            count: disputed.length,
+            reason: disputed.length === 1
+                ? 'A dispute is open on one collaboration.'
+                : `Disputes are open on ${disputed.length} collaborations.`,
+        });
+    }
+    if (undelivered.length) {
+        blockers.push({
+            key: 'deliverables',
+            count: undelivered.length,
+            reason: undelivered.length === 1
+                ? 'One collaboration still has a deliverable waiting for approval.'
+                : `${undelivered.length} collaborations still have deliverables waiting for approval.`,
+        });
+    }
+
+    return {
+        ready: blockers.length === 0,
+        blockers,
+        collaborations: {
+            total: deals.length,
+            completed: deals.filter((d) => d.state === 'completed').length,
+            running: running.length,
+            abandoned: deals.filter((d) => ABANDONED.includes(d.state)).length,
+        },
+    };
+}
+
+/**
+ * Close the campaign, if all four conditions hold.
  *
  * A campaign the brand closed by hand is not reopened, and a campaign still
  * taking applications is not closed out from under them either — only `open` is
- * touched.
+ * touched. When something is blocking, the campaign is left exactly as it was
+ * and the blockers come back so the workspace can say which.
  */
 export async function closeCampaignIfFinished(deal) {
     if (!deal?.campaign) return null;
@@ -567,31 +696,30 @@ export async function closeCampaignIfFinished(deal) {
     const campaign = await Campaign.findById(deal.campaign);
     if (!campaign) return null;
 
-    const active = await Deal.countDocuments({
-        campaign: campaign._id,
-        state: { $nin: TERMINAL },
-    });
+    const readiness = await campaignClosureReadiness(campaign._id);
 
-    if (active > 0) {
-        return { closed: false, activeCollaborations: active, status: campaign.status };
+    if (!readiness.ready) {
+        return { closed: false, status: campaign.status, ...readiness };
     }
 
     if (campaign.status !== 'open') {
-        return { closed: false, activeCollaborations: 0, status: campaign.status };
+        return { closed: false, status: campaign.status, ...readiness };
     }
 
     campaign.status = 'closed';
+    campaign.closedAt = new Date();
     await campaign.save();
 
     await notify({
         user: String(campaign.brand),
         type: 'campaign.closed',
         title: `"${campaign.title}" is complete`,
-        body: 'Every collaboration on this campaign has finished, so it is now closed.',
+        body: `Every collaboration on this campaign has finished and everyone has been paid, `
+            + 'so it is now closed.',
         data: { campaignId: String(campaign._id) },
     }).catch(() => void 0);
 
-    return { closed: true, activeCollaborations: 0, status: 'closed' };
+    return { closed: true, status: 'closed', ...readiness };
 }
 
 /* ═════════════════════════════════ the read model ═════════════════════════ */
