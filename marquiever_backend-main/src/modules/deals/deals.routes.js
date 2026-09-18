@@ -87,4 +87,16 @@ router.post('/:id/balance-payment-session',
     requireRole('brand'), requireCompliance, c.startBalancePayment);
 router.post('/:id/payout/retry', requireCompliance, c.retryPayout);
 
+
+/* ── Disputes and evidence ──────────────────────────────────────────────────
+ *
+ * Raising one is not behind `requireCompliance`. Every other write on a
+ * collaboration is, and should be — but a party whose account is mid-review is
+ * exactly the party most likely to need to report something, and a compliance
+ * gate on the complaint channel is a way for a problem to go unreported.
+ */
+router.get('/:id/disputes', c.getDisputes);
+router.post('/:id/disputes', validate(c.raiseDisputeSchema), c.openDispute);
+router.get('/:id/evidence', c.getEvidence);
+
 export default router;

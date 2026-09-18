@@ -3,6 +3,7 @@ import { Send, FileText, Image as ImageIcon, Lock, X } from '../icons';
 import { uploadFile } from '../profile/shared';
 import { api } from '../../lib/api';
 import { Spinner, useToast } from '../../lib/ui-state';
+import { ProtectionFlag } from './DisputePanel';
 
 /**
  * The collaboration thread.
@@ -211,6 +212,14 @@ export default function DealChat({
                   </div>
                 )}
               </div>
+              {/*
+                Flagged for trying to take the payment off Marqueiver. Shown on
+                the message itself, under it, and the message is untouched — it
+                was delivered, and blurring it after the fact would be the
+                platform editing a conversation it later asks an adjudicator to
+                read.
+              */}
+              <ProtectionFlag flags={m.flags} />
               <div className={`text-[10px] text-muted mt-1 ${mine ? 'text-right' : ''}`}>
                 {when(m.createdAt)}
               </div>

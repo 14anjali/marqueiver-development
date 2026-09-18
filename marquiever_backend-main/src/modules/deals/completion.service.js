@@ -7,6 +7,7 @@ import * as cashfree from '../../services/cashfree.service.js';
 import { notify } from '../notifications/notifications.service.js';
 import { settleRelease, transitionDeal } from './deals.service.js';
 import { allDeliverablesApproved, outstandingDeliverables } from './deliverables.service.js';
+import { assertNoPaymentHold } from './disputeHold.js';
 
 /**
  * Completion: the remaining payment, and getting the creator actually paid.
@@ -128,6 +129,15 @@ export async function createBalancePaymentSession(dealId, actorId) {
     if (!deal) throw ApiError.notFound('Collaboration not found');
     if (String(deal.brand) !== String(actorId))
         throw ApiError.forbidden('Only the brand on this collaboration can pay');
+
+    /*
+      An open dispute holds the balance.
+
+      Before the approval checks, deliberately: "approve the deliverables first"
+      would be the wrong sentence to show a brand who is disputing those very
+      deliverables.
+    */
+    await assertNoPaymentHold(String(deal._id), { what: 'The remaining payment' });
 
     const summary = completionSummary(deal);
 
@@ -296,6 +306,12 @@ export async function initiateCreatorPayout({ dealId, actorId = null }) {
         throw ApiError.forbidden('Not a party to this collaboration');
 
     // The open payout for this deal — the latest attempt, whatever its state.
+    /*
+      And the payout. This is the one that matters most: money leaving for a
+      creator's bank while the brand is disputing it cannot be pulled back.
+    */
+    await assertNoPaymentHold(String(deal._id), { what: 'The creator payout' });
+
     const payout = await Payout.findOne({ deal: deal._id }).sort({ attempt: -1, createdAt: -1 });
     if (!payout) throw ApiError.unprocessable('There is nothing to pay out on this collaboration yet');
     if (payout.status === 'paid') return { payout, deal };

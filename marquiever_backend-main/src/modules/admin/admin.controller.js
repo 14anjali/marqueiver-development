@@ -3,9 +3,10 @@ import { Types } from 'mongoose';
 import { catchAsync, ApiError } from '../../utils/apiError.js';
 import { env } from '../../config/env.js';
 import { ok } from '../../utils/respond.js';
-import { User, Deal, Verification, Transaction, Review, AdminAuditLog, CreatorProfile, BrandProfile, Wallet, Campaign, } from '../../models/index.js';
+import { User, Deal, Verification, Transaction, Review, AdminAuditLog, CreatorProfile, BrandProfile, Wallet, Campaign, Dispute, Message, } from '../../models/index.js';
 import { transitionDeal } from '../deals/deals.service.js';
 import { recomputeBrandTrust, recomputeCreatorRating } from '../reviews/reviews.controller.js';
+import { advanceDispute, resolveDispute, evidenceBundle } from '../deals/disputes.service.js';
 import { recordAudit } from '../../middleware/audit.js';
 import { notify } from '../notifications/notifications.service.js';
 import { signAccess, signRefresh } from '../../utils/tokens.js';
@@ -425,4 +426,112 @@ export const bootstrapAdmin = catchAsync(async (req, res) => {
         accessToken: signAccess({ sub: user.id, role: 'admin', adminLevel: 'super' }),
         refreshToken: signRefresh(user.id),
     });
+});
+
+/* ── Disputes ───────────────────────────────────────────────────────────────
+ *
+ * The queue, the stages and the determination. The determination itself is not
+ * implemented here: `resolveDispute` records the decision and hands the money
+ * to the existing `dispute_determination` transition, which already validates
+ * that the two halves add up to the escrowed amount.
+ */
+
+/** Open disputes, oldest first — the order they should be worked in. */
+export const listDisputes = catchAsync(async (req, res) => {
+    const filter = req.query.stage
+        ? { stage: req.query.stage }
+        : (req.query.all === 'true' ? {} : { open: true });
+
+    const disputes = await Dispute.find(filter)
+        .sort({ createdAt: 1 })
+        .limit(200)
+        .populate('deal', 'title state escrow.amount escrow.funded escrow.releasedAt brand creator')
+        .lean();
+
+    ok(res, disputes);
+});
+
+export const getDispute = catchAsync(async (req, res) => {
+    const dispute = await Dispute.findById(req.params.id)
+        .populate('deal', 'title state brand creator')
+        .lean();
+    if (!dispute) throw ApiError.notFound('Dispute not found');
+
+    // The bundle comes with it. An adjudicator opening a case and then having
+    // to go and fetch the evidence separately is an adjudicator who sometimes
+    // decides without it.
+    ok(res, { dispute, evidence: await evidenceBundle(String(dispute.deal._id ?? dispute.deal)) });
+});
+
+export const advanceDisputeSchema = z.object({
+    to: z.enum(['review', 'evidence_review']),
+    note: z.string().max(2000).optional(),
+});
+
+export const advanceDisputeStage = catchAsync(async (req, res) => {
+    ok(res, await advanceDispute({
+        disputeId: req.params.id,
+        to: req.body.to,
+        actorId: req.auth.sub,
+        note: req.body.note,
+    }));
+});
+
+/**
+ * The determination.
+ *
+ * `creatorShare` and `brandRefund` are required for the three money outcomes
+ * and refused for the two that move nothing — an outcome of "no action" that
+ * carried a split would be two different decisions in one record.
+ */
+export const resolveDisputeSchema = z.object({
+    outcome: z.enum(['creator_favour', 'brand_favour', 'split', 'no_action', 'withdrawn']),
+    summary: z.string().max(5000),
+    internalNote: z.string().max(5000).optional(),
+    creatorShare: z.number().min(0).optional(),
+    brandRefund: z.number().min(0).optional(),
+    /** Where the collaboration goes back to when no money moves. */
+    returnTo: z.enum(['in_progress', 'submitted']).optional(),
+}).refine(
+    (b) => !['creator_favour', 'brand_favour', 'split'].includes(b.outcome)
+        || (typeof b.creatorShare === 'number' && typeof b.brandRefund === 'number'),
+    { message: 'A money outcome needs both the creator share and the brand refund' },
+).refine(
+    (b) => ['creator_favour', 'brand_favour', 'split'].includes(b.outcome)
+        || (b.creatorShare === undefined && b.brandRefund === undefined),
+    { message: 'An outcome that moves no money cannot carry a split' },
+);
+
+export const decideDispute = catchAsync(async (req, res) => {
+    const b = req.body;
+    const dispute = await resolveDispute({
+        disputeId: req.params.id,
+        actorId: req.auth.sub,
+        outcome: b.outcome,
+        summary: b.summary,
+        internalNote: b.internalNote,
+        creatorShare: b.creatorShare,
+        brandRefund: b.brandRefund,
+        returnTo: b.returnTo,
+    });
+
+    await recordAudit({
+        actor: req.auth.sub, action: 'dispute.decide',
+        entityType: 'Dispute', entityId: dispute._id,
+        after: { outcome: b.outcome, creatorShare: b.creatorShare, brandRefund: b.brandRefund },
+        ip: req.ip,
+    });
+
+    ok(res, dispute);
+});
+
+/** Messages flagged for trying to take the collaboration off Marqueiver. */
+export const listFlaggedMessages = catchAsync(async (req, res) => {
+    const messages = await Message.find({ 'flags.0': { $exists: true } })
+        .sort({ createdAt: -1 })
+        .limit(200)
+        .populate('deal', 'title state brand creator')
+        .select('deal sender senderRole body flags createdAt')
+        .lean();
+    ok(res, messages);
 });

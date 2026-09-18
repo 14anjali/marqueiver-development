@@ -23,6 +23,19 @@ router.post('/team/pending/:id/decide', requireAdminLevel(), validate(c.decideAd
 // Campaign approval — the only route to a published campaign.
 router.get('/campaigns', c.listCampaignReviewQueue);
 router.post('/campaigns/:id/decide', requireAdminLevel('support'), validate(c.decideCampaignSchema), c.decideCampaign);
+/* ── Disputes ─────────────────────────────────────────────────────────────
+ *
+ * Reading the queue is open to any admin; moving a case and deciding it are
+ * support and finance respectively — a determination moves escrow.
+ */
+router.get('/disputes', c.listDisputes);
+router.get('/disputes/:id', c.getDispute);
+router.post('/disputes/:id/advance', requireAdminLevel('support'), validate(c.advanceDisputeSchema), c.advanceDisputeStage);
+router.post('/disputes/:id/decide', requireAdminLevel('finance'), validate(c.resolveDisputeSchema), c.decideDispute);
+
+/** Messages flagged for trying to take a collaboration off Marqueiver. */
+router.get('/flagged-messages', c.listFlaggedMessages);
+
 router.get('/audit', c.auditLog);
 router.get('/export/:kind', requireAdminLevel('finance'), c.exportData);
 export default router;

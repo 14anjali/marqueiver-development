@@ -529,6 +529,19 @@ export const api = {
    * cannot ask a brand to rate its own payment experience.
    */
   dealReviews: (dealId) => req(`/api/reviews/deal/${dealId}`),
+
+  /**
+   * Disputes on a collaboration: what this party may raise, what is open, and
+   * what has already been decided. The categories and their eligibility come
+   * from the server — which reasons are raisable depends on the deal's state,
+   * and a form that worked that out for itself would offer buttons the API
+   * refuses.
+   */
+  dealDisputes: (dealId) => req(`/api/deals/${dealId}/disputes`),
+  raiseDispute: (dealId, payload) =>
+    req(`/api/deals/${dealId}/disputes`, { method: 'POST', body: payload }),
+  /** The full collaboration record, assembled for a dispute. */
+  dealEvidence: (dealId) => req(`/api/deals/${dealId}/evidence`),
   reviewsForUser: (userId) => req(`/api/reviews/user/${userId}`),
   notifications: (unread = false) => req(`/api/notifications${unread ? '?unread=true' : ''}`),
   markNotificationsRead: (ids) => req('/api/notifications/read', { method: 'POST', body: { ids } }),

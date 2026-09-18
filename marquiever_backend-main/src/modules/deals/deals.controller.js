@@ -35,6 +35,8 @@ import {
 } from './revisions.service.js';
 import { notify, dealPayload } from '../notifications/notifications.service.js';
 import { DEAL_STATES } from '../../../shared/types.js';
+import { raiseDispute, disputeView, evidenceBundle } from './disputes.service.js';
+import { DISPUTE_REASONS } from '../../models/Dispute.js';
 /**
  * Route 2's entry point: a brand found a creator in discovery and is sending
  * them a requirement.
@@ -1221,4 +1223,62 @@ export const retryPayout = catchAsync(async (req, res) => {
     const result = await retryCreatorPayout({ dealId: req.params.id, actorId: req.auth.sub });
     const deal = await Deal.findById(req.params.id);
     ok(res, await completionView(deal ?? result.deal));
+});
+
+/* ── Disputes and platform protection ───────────────────────────────────────
+ *
+ * The dispute machinery — the `disputed` state and the determination that
+ * splits escrow — was already here. These handlers are the case file around it:
+ * what the dispute is about, where it has got to, and what an adjudicator reads.
+ */
+
+export const raiseDisputeSchema = z.object({
+    reason: z.enum(DISPUTE_REASONS),
+    detail: z.string().max(5000).optional(),
+    desiredOutcome: z.string().max(2000).optional(),
+    exhibits: z.array(z.object({
+        url: z.string().url(),
+        name: z.string().max(200).optional(),
+        kind: z.string().max(60).optional(),
+        note: z.string().max(1000).optional(),
+    })).max(10).optional(),
+});
+
+/** What this party can do about a dispute here, and what already exists. */
+export const getDisputes = catchAsync(async (req, res) => {
+    ok(res, await disputeView(req.params.id, req.auth.sub));
+});
+
+export const openDispute = catchAsync(async (req, res) => {
+    const b = req.body;
+    const dispute = await raiseDispute({
+        dealId: req.params.id,
+        actorId: req.auth.sub,
+        actorRole: req.auth.role,
+        reason: b.reason,
+        detail: b.detail,
+        desiredOutcome: b.desiredOutcome,
+        exhibits: b.exhibits ?? [],
+    });
+    created(res, await disputeView(req.params.id, req.auth.sub));
+    return dispute;
+});
+
+/**
+ * The evidence bundle.
+ *
+ * Both parties may read it as well as an admin. It contains only what they
+ * already have access to — their own thread, their own terms, their own
+ * payments — assembled in one place, and a party who cannot see the case being
+ * decided about them cannot answer it.
+ */
+export const getEvidence = catchAsync(async (req, res) => {
+    const deal = await Deal.findById(req.params.id).select('brand creator').lean();
+    if (!deal) throw ApiError.notFound('Collaboration not found');
+
+    const me = req.auth.sub;
+    const isParty = String(deal.brand) === me || String(deal.creator) === me;
+    if (!isParty && req.auth.role !== 'admin') throw ApiError.forbidden('Not a party to this collaboration');
+
+    ok(res, await evidenceBundle(req.params.id));
 });

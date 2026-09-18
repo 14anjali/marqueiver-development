@@ -10,6 +10,7 @@ import {
 import { allDeliverablesApproved, outstandingDeliverables } from './deliverables.service.js';
 import { ApiError } from '../../utils/apiError.js';
 import { resolveDeadlineOnStart, isLateAt, deliveryStatus } from './timeline.service.js';
+import { assertNoPaymentHold } from './disputeHold.js';
 import * as cashfree from '../../services/cashfree.service.js';
 import { notify, dealPayload } from '../notifications/notifications.service.js';
 import { templates } from '../notifications/notification.templates.js';
@@ -304,6 +305,15 @@ async function runMoneyTransition(deal, params) {
         if (effect === 'release_escrow') {
             if (!deal.escrow.funded)
                 throw ApiError.unprocessable('Escrow was never funded');
+
+            /*
+              An open dispute freezes the escrow.
+
+              `dispute_determination` is a different effect and is not reached
+              here, so an adjudicator can still settle — a hold that blocked the
+              only thing able to lift it would be a deadlock.
+            */
+            await assertNoPaymentHold(String(deal._id), { what: 'Releasing the escrow' });
 
             /**
              * ── A brand releases money on work it has approved ──────────────

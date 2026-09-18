@@ -5,6 +5,8 @@ import { Deal, Message, BrandProfile, CreatorProfile } from '../../models/index.
 import { emitToDeal } from './messaging.gateway.js';
 import { MESSAGING_ALLOWED_STATES } from './messaging.policy.js';
 import { MESSAGE_REFERENCE_KINDS, toAttachment } from '../../models/Message.js';
+import { inspectMessage, protectionWarning } from './platformProtection.js';
+import { notify } from '../notifications/notifications.service.js';
 
 /**
  * Party check + state check. Enforced on every messaging route, so calling the
@@ -65,6 +67,17 @@ export const sendSchema = z.object({
 export const sendMessage = catchAsync(async (req, res) => {
     await assertParty(req.params.dealId, req.auth.sub, req.auth.role);
     const b = req.body;
+
+    /*
+      Platform protection: flag, deliver, tell both people.
+
+      The message is not blocked and not edited. Blocking "send it to my UPI"
+      does not stop the payment — it moves the conversation to WhatsApp, where
+      the platform cannot warn anyone and a later dispute has nothing to read.
+      Flagged and delivered is worth more than silenced.
+    */
+    const flags = inspectMessage(b.body);
+
     const msg = await Message.create({
         deal: req.params.dealId,
         sender: req.auth.sub,
@@ -74,11 +87,39 @@ export const sendMessage = catchAsync(async (req, res) => {
         // place, rather than each renderer guessing from the URL.
         attachments: (b.attachments ?? []).map(toAttachment),
         references: b.references ?? [],
+        flags: flags.map((f) => ({ key: f.key, label: f.label, match: f.match })),
         readBy: [req.auth.sub],
     });
     emitToDeal(req.params.dealId, 'message:new', msg); // realtime fan-out
-    created(res, msg);
+
+    if (flags.length) await warnBothParties(req.params.dealId, flags);
+
+    // The warning goes back with the message so the sender sees it immediately,
+    // rather than finding out from a notification after they have moved on.
+    created(res, { ...msg.toObject(), warning: protectionWarning(flags) });
 });
+
+/**
+ * Both parties are told, not just the sender.
+ *
+ * The person being *asked* to pay off-platform is the one carrying the risk,
+ * and a warning only the proposer sees protects nobody.
+ */
+async function warnBothParties(dealId, flags) {
+    const deal = await Deal.findById(dealId).select('brand creator title').lean();
+    if (!deal) return;
+
+    const warning = protectionWarning(flags);
+    for (const user of [deal.brand, deal.creator]) {
+        await notify({
+            user: String(user),
+            type: 'protection.off_platform',
+            title: warning.title,
+            body: `On "${deal.title}": ${warning.body}`,
+            data: { dealId: String(deal._id), flags: warning.flags },
+        }).catch(() => void 0);
+    }
+}
 export const markRead = catchAsync(async (req, res) => {
     // Previously unguarded — any authenticated user could mark another deal's
     // messages as read. Party check runs, state check does not (marking read

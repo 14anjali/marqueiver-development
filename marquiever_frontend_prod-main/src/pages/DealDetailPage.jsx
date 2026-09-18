@@ -18,6 +18,7 @@ import RevisionRounds from '../components/deals/RevisionRounds';
 import TimelinePanel from '../components/deals/TimelinePanel';
 import CompletionPayment from '../components/deals/CompletionPayment';
 import ReviewPanel from '../components/deals/ReviewPanel';
+import DisputePanel from '../components/deals/DisputePanel';
 import { MESSAGING_ALLOWED_STATES, MESSAGING_LOCK_REASON } from '../components/deals/messagingLock';
 import { Modal } from '../components/overlay';
 import { StatusPill, Money, SkeletonCard, SuccessMark } from '../components/feedback';
@@ -126,11 +127,6 @@ export default function DealDetailPage() {
   const [busy, setBusy] = useState('');
   const [showCancel, setShowCancel] = useState(false);
   const [showSubmit, setShowSubmit] = useState(false);
-  const [reviewRating, setReviewRating] = useState(0);
-  const [reviewHover, setReviewHover] = useState(0);
-  const [reviewText, setReviewText] = useState('');
-  const [reviewSubmitted, setReviewSubmitted] = useState(false);
-  const [reviewBusy, setReviewBusy] = useState(false);
 
   const role = user?.role === 'creator' ? 'creator' : 'brand';
 
@@ -257,18 +253,6 @@ export default function DealDetailPage() {
     finally { setBusy(''); }
   }
 
-
-  async function submitReview() {
-    if (!reviewRating) return;
-    setReviewBusy(true);
-    try {
-      await api.createReview(id, { rating: reviewRating, text: reviewText || undefined });
-      setReviewSubmitted(true);
-    } catch (e) {
-      if (e.status === 409) { setReviewSubmitted(true); toast.push('You have already reviewed this collaboration', 'info'); }
-      else toast.push(e.message, 'error');
-    } finally { setReviewBusy(false); }
-  }
 
   if (loading) {
     return (
@@ -426,6 +410,22 @@ export default function DealDetailPage() {
             )}
 
             {/*
+              Disputes. Mounted from the moment a collaboration is live and
+              never removed — a fraud report can be raised long after the work
+              finished, and a resolved dispute stays readable on the record.
+            */}
+            {['in_progress', 'submitted', 'revision', 'resolution', 'disputed', 'completed', 'cancelled']
+              .includes(deal.state) && (
+              <motion.section variants={withReducedMotion(rise, reduced)}>
+                <DisputePanel
+                  dealId={deal.id ?? deal._id}
+                  role={role}
+                  onUpdated={() => load()}
+                />
+              </motion.section>
+            )}
+
+            {/*
               The review, once the collaboration is finished. Mounted only on
               `completed` because that is the only state either side can write
               in — offering the form earlier would be asking people to rate a
@@ -553,65 +553,16 @@ export default function DealDetailPage() {
               <ActivityHistory deal={deal} payments={payments} />
             </motion.section>
 
-            {/* ── review ─────────────────────────────────────────────── */}
-            {deal.state === 'completed' && (
-              <motion.section variants={withReducedMotion(rise, reduced)} className="card p-5">
-                <h2 className="font-display font-bold text-ink text-sm mb-3">
-                  {role === 'brand' ? 'Rate this creator' : 'Rate this brand'}
-                </h2>
-                {reviewSubmitted ? (
-                  <div className="flex items-center gap-3">
-                    <SuccessMark className="w-10 h-10" />
-                    <p className="text-sm text-ink">
-                      Thanks — your review is in. It appears on their profile once
-                      both sides have rated.
-                    </p>
-                  </div>
-                ) : (
-                  <>
-                    <div className="flex gap-1 mb-3" onMouseLeave={() => setReviewHover(0)}>
-                      {[1, 2, 3, 4, 5].map((n) => (
-                        <button
-                          key={n}
-                          onClick={() => setReviewRating(n)}
-                          onMouseEnter={() => setReviewHover(n)}
-                          aria-label={`${n} star${n === 1 ? '' : 's'}`}
-                          aria-pressed={reviewRating === n}
-                          className="focusable p-0.5 transition-transform hover:scale-110"
-                        >
-                          <Star
-                            className={`w-7 h-7 transition-colors ${
-                              n <= (reviewHover || reviewRating) ? 'text-money-500' : 'text-line'}`}
-                          />
-                        </button>
-                      ))}
-                      {reviewRating > 0 && (
-                        <span className="self-center ml-2 text-sm text-muted">
-                          {['', 'Poor', 'Fair', 'Good', 'Great', 'Excellent'][reviewRating]}
-                        </span>
-                      )}
-                    </div>
-                    <textarea
-                      value={reviewText}
-                      onChange={(e) => setReviewText(e.target.value)}
-                      rows={3}
-                      maxLength={1000}
-                      placeholder="How was the collaboration? (optional)"
-                      className="field resize-none mb-1"
-                    />
-                    <div className="flex items-center justify-between gap-3 mb-3">
-                      <span className="text-xs text-muted">
-                        {reviewRating ? 'Reviews are published once both sides have rated.' : 'Pick a rating to continue.'}
-                      </span>
-                      <span className="text-xs text-muted tnum">{reviewText.length}/1000</span>
-                    </div>
-                    <button onClick={submitReview} disabled={reviewBusy || !reviewRating} className="btn-cta">
-                      {reviewBusy ? <><Spinner className="w-4 h-4" /> Submitting…</> : 'Submit review'}
-                    </button>
-                  </>
-                )}
-              </motion.section>
-            )}
+            {/*
+              The review lives in `ReviewPanel` above.
+
+              There was a second review form here — a bare 1-to-5 and a comment
+              box — and once the panel was added a completed collaboration
+              showed both. It also told people "reviews are published once both
+              sides have rated", which was never true: the server publishes each
+              review as it is written. Two forms posting to one endpoint, one of
+              them explaining a rule that does not exist.
+            */}
           </div>
 
           {/* ── right column ─────────────────────────────────────────── */}

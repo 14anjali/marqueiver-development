@@ -22,3 +22,4 @@ export { Payout, CommissionRecord } from './Payout.js';
 export { DataDeletionRequest } from './DataDeletionRequest.js';
 export { InstagramMedia } from './InstagramMedia.js';
 export { BrandPaymentMethod, BRAND_PAYMENT_METHOD_TYPES } from './BrandPaymentMethod.js';
+export { Dispute, DISPUTE_REASONS, DISPUTE_STAGES, OPEN_STAGES } from './Dispute.js';

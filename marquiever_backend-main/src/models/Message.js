@@ -90,6 +90,29 @@ const messageSchema = new Schema({
     references: { type: [referenceSchema], default: [] },
 
     readBy: { type: [Schema.Types.ObjectId], default: [] },
+
+    /**
+     * Platform-protection flags, if the message earned any.
+     *
+     * Stored on the message rather than in a side table because the flag is a
+     * fact about this message and has to travel with it — into the thread, into
+     * the evidence bundle, and into whatever an adjudicator reads two months
+     * later. A separate moderation store would be one more thing that can fail
+     * to be joined.
+     *
+     * The message is NOT blocked or edited. `match` is the fragment that
+     * triggered it, kept short, so a human can see what the detector saw
+     * instead of taking its word for it.
+     */
+    flags: {
+        type: [new Schema({
+            key: { type: String, required: true },
+            label: { type: String, default: '' },
+            match: { type: String, default: '', maxlength: 200 },
+            at: { type: Date, default: Date.now },
+        }, { _id: false })],
+        default: [],
+    },
 }, { timestamps: { createdAt: true, updatedAt: false } });
 
 /** A message has to say something, show something, or point at something. */
