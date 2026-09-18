@@ -4,6 +4,7 @@ import { catchAsync, ApiError } from '../../utils/apiError.js';
 import { confirmEscrowFunded, flagEscrowFailure } from '../deals/deals.service.js';
 import { fundAdditionalTerms } from '../deals/additionalTerms.service.js';
 import { fundChangeRequest } from '../deals/changeRequest.service.js';
+import { confirmBalanceFunded, confirmPayout } from '../deals/completion.service.js';
 import { ok, created } from '../../utils/respond.js';
 import { Transaction, Deal, BrandPaymentMethod } from '../../models/index.js';
 import { verifyWebhook } from '../../services/cashfree.service.js';
@@ -96,6 +97,19 @@ export const webhook = catchAsync(async (req, res) => {
                 });
             } else if (txn.meta?.additionalTerms) {
                 await fundAdditionalTerms({ dealId: txn.deal.toString(), actorId: txn.fromUser?.toString() });
+            } else if (txn.tranche === 'balance') {
+                /*
+                  The remaining 50%.
+
+                  Its own branch for the same reason the two above have one:
+                  `confirmEscrowFunded` is the *first* funding and activates the
+                  collaboration (`accepted → in_progress`). Handing it the
+                  balance would either be refused, because the deal is long past
+                  that state, or would re-run activation on a deal that is about
+                  to finish. This marks the tranche funded, settles the escrow
+                  and starts the transfer to the creator's bank.
+                */
+                await confirmBalanceFunded(txn.deal.toString(), txn._id.toString());
             } else {
                 await confirmEscrowFunded(txn.deal.toString());
             }
@@ -127,6 +141,35 @@ export const webhook = catchAsync(async (req, res) => {
           than told to wait for a review that most failures do not need.
         */
         if (txn?.deal) await flagEscrowFailure(txn.deal.toString(), req.body?.data?.error?.error_description);
+    } else if (type === 'TRANSFER_SUCCESS' || type === 'TRANSFER_FAILED' || type === 'TRANSFER_REVERSED') {
+        /*
+          Cashfree Payouts — the creator's money reaching their bank.
+
+          This is the event the collaboration's completion waits on, and the
+          reason it waits: `payoutToBeneficiary` returning is the provider
+          *accepting* a transfer, not the bank having taken it. A deal marked
+          Completed on the strength of an accepted transfer that later bounced
+          would tell a creator they had been paid when they had not.
+
+          Transfers carry `transferId`, not `orderId` — a different identifier
+          on a different product — so they are matched on the idempotency key
+          the payout was created with rather than on `gatewayRef`.
+        */
+        const d = req.body?.data ?? req.body ?? {};
+        const transferId = d.transferId ?? d.transfer_id ?? d.transfer?.transferId;
+        if (transferId) {
+            await confirmPayout({
+                transferId,
+                status: type === 'TRANSFER_SUCCESS' ? 'paid' : 'failed',
+                reason: d.reason ?? d.statusDescription ?? (type === 'TRANSFER_REVERSED'
+                    ? 'The bank reversed the transfer'
+                    : 'The bank declined the transfer'),
+            }).catch((err) => {
+                // A transfer we cannot match must not 200 the webhook away —
+                // Cashfree retries, and we want the retry.
+                throw err;
+            });
+        }
     }
     ok(res, { received: true });
 });

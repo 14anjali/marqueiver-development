@@ -15,6 +15,8 @@ import CollaborationFiles from '../components/deals/CollaborationFiles';
 import ActivityHistory from '../components/deals/ActivityHistory';
 import DeliverablesPanel from '../components/deals/DeliverablesPanel';
 import RevisionRounds from '../components/deals/RevisionRounds';
+import TimelinePanel from '../components/deals/TimelinePanel';
+import CompletionPayment from '../components/deals/CompletionPayment';
 import { MESSAGING_ALLOWED_STATES, MESSAGING_LOCK_REASON } from '../components/deals/messagingLock';
 import { Modal } from '../components/overlay';
 import { StatusPill, Money, SkeletonCard, SuccessMark } from '../components/feedback';
@@ -389,6 +391,39 @@ export default function DealDetailPage() {
               so the limit was discovered by hitting it, and the reason a round
               was requested lived nowhere a creator could re-read it.
             */}
+            {/*
+              The timeline sits above the revision budget because it answers the
+              question people open this page with when something has gone wrong
+              — "are we late, and whose fault is it" — and a panel that answers
+              that below three others is a panel nobody finds in time.
+
+              Shown from `accepted` onward: before the terms are agreed there is
+              no timeline to keep, only a proposal.
+            */}
+            {['accepted', 'escrow_pending', 'in_progress', 'submitted', 'revision',
+              'resolution', 'disputed', 'completed'].includes(deal.state) && (
+              <motion.section variants={withReducedMotion(rise, reduced)}>
+                <TimelinePanel dealId={deal.id ?? deal._id} role={role} state={deal.state} />
+              </motion.section>
+            )}
+
+            {/*
+              The final payment and the payout, from the moment work is in.
+              It renders nothing at all for a collaboration funded in a single
+              payment — there is no second half to ask for — so the condition is
+              only about when the question can arise, not about whether it does.
+            */}
+            {['submitted', 'revision', 'resolution', 'disputed', 'completed'].includes(deal.state) && (
+              <motion.section variants={withReducedMotion(rise, reduced)}>
+                <CompletionPayment
+                  dealId={deal.id ?? deal._id}
+                  role={role}
+                  state={deal.state}
+                  onUpdated={() => load()}
+                />
+              </motion.section>
+            )}
+
             {['in_progress', 'submitted', 'revision', 'resolution', 'disputed', 'completed']
               .includes(deal.state) && (
               <motion.section variants={withReducedMotion(rise, reduced)}>

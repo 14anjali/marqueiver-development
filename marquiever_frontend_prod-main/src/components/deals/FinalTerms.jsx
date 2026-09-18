@@ -151,14 +151,19 @@ export default function FinalTerms({
 
           {/*
             Half of this is now true and half is not, and the copy says which.
-            The advance is charged for real — `createPaymentSession` raises an
-            order for `escrow.schedule.advance.amount`. Collecting the balance
-            is not built, so a collaboration cannot complete yet, and claiming
-            otherwise would be a promise about money nobody can keep.
+            Both halves are charged for real now: the advance through
+            `createPaymentSession` and the balance through
+            `createBalancePaymentSession`, each raising its own Cashfree order
+            against its own tranche.
+
+            This line used to say the balance was "not switched on yet", which
+            was true and is the kind of sentence that quietly becomes a lie the
+            day the feature lands. It is a claim about money, so it is tied to a
+            test that reads the payment path.
           */}
           <p className="text-[11px] text-money-800/80 mt-3 leading-relaxed">
-            The advance is collected before work starts. Collecting the remaining 50% is
-            not switched on yet, so a collaboration cannot be closed out until it is.
+            The advance is collected before work starts. The remaining 50% is charged once
+            you approve the deliverables, and the creator is paid after that.
           </p>
         </div>
 

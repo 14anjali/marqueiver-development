@@ -439,6 +439,37 @@ export const api = {
 
   /** The agreement, the terms in force now, and every change asked for. */
   termsHistory: (dealId) => req(`/api/deals/${dealId}/terms-history`),
+
+  /**
+   * The collaboration timeline — milestones, delivery status and delay claims.
+   *
+   * One call, because the panel renders them together: a deadline shown beside a
+   * status computed from a different response is a panel that can contradict
+   * itself on first paint.
+   *
+   * There is deliberately no `setDeadline`. After a collaboration starts the
+   * date moves only through an accepted change request, which is
+   * `proposeChangeRequest` with category `timeline` — the server refuses
+   * anything else, so a client-side setter could only ever produce an error.
+   */
+  dealTimeline: (dealId) => req(`/api/deals/${dealId}/timeline`),
+
+  /**
+   * Completion — the remaining payment and the creator's payout.
+   *
+   * There is no `markPaid` and no `confirmPayout`. Both are the provider's word,
+   * arriving on the signature-verified webhook; a client-side setter could only
+   * ever produce an error, and offering one would suggest the browser can
+   * decide that money moved.
+   */
+  dealCompletion: (dealId) => req(`/api/deals/${dealId}/completion`),
+  startBalancePayment: (dealId) =>
+    req(`/api/deals/${dealId}/balance-payment-session`, { method: 'POST' }),
+  retryPayout: (dealId) => req(`/api/deals/${dealId}/payout/retry`, { method: 'POST' }),
+  reportDelay: (dealId, claim) =>
+    req(`/api/deals/${dealId}/delays`, { method: 'POST', body: claim }),
+  respondToDelay: (dealId, claimId, body) =>
+    req(`/api/deals/${dealId}/delays/${claimId}/respond`, { method: 'POST', body }),
   /**
    * A scope change — a new requirement, not a revision.
    *

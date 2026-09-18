@@ -74,4 +74,17 @@ router.get('/:id/timeline', c.getTimeline);
 router.post('/:id/delays', requireRole('creator'), requireCompliance, validate(c.delayClaimSchema), c.reportDelay);
 router.post('/:id/delays/:claimId/respond', requireCompliance, validate(c.reviewDelaySchema), c.respondToDelay);
 
+/* ── Completion payment and creator payout ─────────────────────────────────
+ * The read is open to both parties. Paying the balance is the brand's; the
+ * payout retry is open to both, because it is the creator's money and a brand
+ * watching a collaboration hang on a failed transfer has cause to nudge it.
+ *
+ * There is no route that marks a payment verified or a payout paid. Both are
+ * the provider's word, arriving on the signature-verified webhook.
+ */
+router.get('/:id/completion', c.getCompletion);
+router.post('/:id/balance-payment-session',
+    requireRole('brand'), requireCompliance, c.startBalancePayment);
+router.post('/:id/payout/retry', requireCompliance, c.retryPayout);
+
 export default router;

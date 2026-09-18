@@ -123,7 +123,22 @@ const round2 = (n) => Math.round(n * 100) / 100;
  * requires that a Collaboration must not become `completed` unless the credit
  * was actually recorded.
  */
-async function settleRelease(deal, { creatorShare, brandRefund, reason, session }) {
+export async function settleRelease(deal, { creatorShare, brandRefund, reason, session }) {
+    /*
+      Settling twice would pay twice.
+
+      Completion now settles the escrow *before* the deal reaches `completed` —
+      the balance webhook releases the money and starts the bank transfer, and
+      the state only moves once the transfer confirms. That later transition
+      still carries the `release_escrow` effect, so without this guard the same
+      collaboration would credit the creator, write a second commission record
+      and raise a second payout for money that had already gone out.
+
+      Keyed on `releasedAt` because that is the fact — the escrow has been
+      settled — rather than on which caller got here.
+    */
+    if (deal.escrow?.releasedAt) return;
+
     const total = deal.escrow.amount ?? 0;
     const gross = round2(creatorShare);
     const refund = round2(brandRefund);
@@ -323,27 +338,25 @@ async function runMoneyTransition(deal, params) {
              * ── Release cannot pay out money that was never collected ───────
              *
              * `creatorShare: deal.escrow.amount` is the full collaboration
-             * value, and under the 50/50 schedule only the advance has been
-             * charged. Releasing the full value against a half-funded escrow
-             * would credit the creator's wallet with money the platform never
-             * received.
+             * value, and under the 50/50 schedule the advance is only half of
+             * it. Releasing the full value against a half-funded escrow would
+             * pay the creator money the platform never received.
              *
-             * Charging the balance is deliberately not built yet, so this
-             * refuses rather than guessing. It refuses ONLY for deals that
-             * actually have a schedule with an unfunded balance — deals agreed
-             * before the split, whose single payment was the whole value, are
-             * unaffected and complete exactly as before.
+             * The balance charge now exists — `completion.service.js` raises the
+             * second order and the webhook marks the tranche funded — so this is
+             * no longer a dead end. It stays as the guard, because the invariant
+             * it protects is permanent and does not care how the money arrives:
+             * **nothing is released until it has been collected.**
              *
-             * This is the guard, not the feature: the balance charge is the
-             * next piece of work, and until it exists a 50/50 collaboration
-             * stops here rather than paying out of thin air.
+             * Deals agreed before the split, whose single payment was the whole
+             * value, have no balance tranche and are unaffected.
              */
             const sched = deal.escrow.schedule;
             const balanceOwed = sched?.balance?.amount > 0 && !sched.balance.funded;
             if (balanceOwed) {
                 throw ApiError.unprocessable(
-                    'The remaining 50% has not been paid into escrow, so it cannot be released. '
-                    + 'Collecting the balance payment is not available yet.',
+                    'The remaining payment has not been received, so it cannot be released. '
+                    + 'The brand pays the balance from the collaboration page.',
                 );
             }
 

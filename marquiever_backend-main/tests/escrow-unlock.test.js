@@ -106,13 +106,31 @@ test('the advance is recorded as a tranche, not as the whole escrow', () => {
 });
 
 test('release refuses to pay out money that was never collected', () => {
-    // Charging the balance is not built, so a 50/50 collaboration stops here
-    // rather than crediting a wallet from thin air. Deals with no schedule —
-    // agreed before the split — are unaffected.
+    /**
+     * The balance charge now exists, so this guard is no longer the end of the
+     * road — but the invariant it protects is permanent and does not care how
+     * the money arrives: nothing is released until it has been collected. The
+     * assertion is on the condition rather than on the wording, which changed
+     * when the feature landed and will change again.
+     */
     const s = service();
     const release = s.slice(s.indexOf("if (effect === 'release_escrow')"));
-    assert.match(release.slice(0, 1600), /sched\?\.balance\?\.amount > 0 && !sched\.balance\.funded/);
-    assert.match(release.slice(0, 1600), /has not been paid into escrow/);
+    assert.match(release.slice(0, 1800), /sched\?\.balance\?\.amount > 0 && !sched\.balance\.funded/);
+    assert.match(release.slice(0, 1800), /if \(balanceOwed\) \{\s*throw ApiError\.unprocessable/);
+});
+
+test('settling twice would pay twice, so it cannot happen', () => {
+    /**
+     * Completion settles the escrow *before* the deal reaches `completed` — the
+     * balance webhook releases and starts the bank transfer, and the state only
+     * moves once the transfer confirms. That later transition still carries the
+     * `release_escrow` effect, so without this guard one collaboration would
+     * credit the creator twice, write two commission records and raise two
+     * payouts for money that had already gone out.
+     */
+    const s = service();
+    const settle = s.slice(s.indexOf('export async function settleRelease'));
+    assert.match(settle.slice(0, 900), /if \(deal\.escrow\?\.releasedAt\) return;/);
 });
 
 test('the client cannot verify a payment', () => {

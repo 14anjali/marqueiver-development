@@ -15,7 +15,7 @@ import { requestSupportedMetrics, normaliseInsights } from '../utils/metricDisco
  *   authorize   https://www.instagram.com/oauth/authorize   ← instagram.com, not facebook.com
  *   token       https://api.instagram.com/oauth/access_token
  *   graph       https://graph.instagram.com                 ← not graph.facebook.com
- *   scopes      instagram_business_basic, …_content_publish, …_manage_insights
+ *   scopes      instagram_business_basic, …_manage_insights
  *
  * The token this yields is an **Instagram User access token**. It is not a
  * Facebook/Meta user token and it is not interchangeable with one: it is only
@@ -56,7 +56,6 @@ const IG_GRAPH_HOST = 'https://graph.instagram.com';
 // Business Login scopes.
 const DEFAULT_SCOPES = [
   'instagram_business_basic',
-  'instagram_business_content_publish',
   'instagram_business_manage_insights',
 ];
 
@@ -442,11 +441,10 @@ export async function exchangeCodeForToken(code) {
   /**
    * What Instagram ACTUALLY granted, before any defaulting.
    *
-   * `scopeCount: 3` in the connect logs is not the evidence it appears to be:
+   * The `scopeCount` in the connect logs is not the evidence it appears to be:
    * the returned `scopes` fall back to DEFAULT_SCOPES when Instagram sends no
-   * permissions, and DEFAULT_SCOPES has three entries. So a grant of nothing
-   * and a grant of all three print the same number, and "were the scopes
-   * granted?" has been unanswerable from the logs.
+   * permissions. So a grant of nothing and a full grant print the same number,
+   * and "were the scopes granted?" has been unanswerable from the logs.
    *
    * `grantedPermissions` here is the raw value: an empty array means Instagram
    * granted none, which is a completely different problem from a bad endpoint.

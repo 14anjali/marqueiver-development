@@ -4,6 +4,9 @@ import { catchAsync, ApiError } from '../../utils/apiError.js';
 import {
     isLateAt, deliveryStatus, timelineView, raiseDelayClaim, reviewDelayClaim, DELAY_KINDS,
 } from './timeline.service.js';
+import {
+    completionView, createBalancePaymentSession, retryCreatorPayout,
+} from './completion.service.js';
 import { ok, created } from '../../utils/respond.js';
 import { Deal, User, CreatorProfile, BrandProfile, Campaign, Offer } from '../../models/index.js';
 import { INCLUDED_REVISIONS } from '../../models/Deal.js';
@@ -1174,4 +1177,48 @@ export const respondToDelay = catchAsync(async (req, res) => {
         ...req.body,
     });
     ok(res, timelineView(deal));
+});
+
+/* ═════════════════════════ completion payment and payout ═══════════════════ */
+
+/**
+ * Total, advance paid, remaining — plus every payment attempt and the payout.
+ *
+ * One read for the whole panel. The five payment states and the payout states
+ * come straight off the Transaction and Payout records; nothing is translated on
+ * the way out, so what the brand sees is what the ledger says.
+ */
+export const getCompletion = catchAsync(async (req, res) => {
+    const deal = await Deal.findById(req.params.id);
+    if (!deal) throw ApiError.notFound('Collaboration not found');
+
+    const isParty = [String(deal.brand), String(deal.creator)].includes(req.auth.sub);
+    if (!isParty && req.auth.role !== 'admin') throw ApiError.forbidden();
+
+    ok(res, await completionView(deal));
+});
+
+/**
+ * The brand pays the remaining amount.
+ *
+ * Returns a Cashfree session and nothing else. Like the advance before it, this
+ * marks the collaboration as precisely nothing — only the signature-verified
+ * webhook moves money's state.
+ */
+export const startBalancePayment = catchAsync(async (req, res) => {
+    ok(res, await createBalancePaymentSession(req.params.id, req.auth.sub));
+});
+
+/**
+ * Try the payout again after a failure.
+ *
+ * Open to both parties: it is the creator's money, and a brand watching a
+ * collaboration sit unfinished on a failed transfer has a legitimate reason to
+ * nudge it. Neither can make it pay twice — a paid or in-flight payout is
+ * refused, and a retry is a new attempt row rather than a rewrite of the old.
+ */
+export const retryPayout = catchAsync(async (req, res) => {
+    const result = await retryCreatorPayout({ dealId: req.params.id, actorId: req.auth.sub });
+    const deal = await Deal.findById(req.params.id);
+    ok(res, await completionView(deal ?? result.deal));
 });

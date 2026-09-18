@@ -262,24 +262,48 @@ test('the summary reads the stored figures rather than recomputing them', () => 
 
 test('the summary claims exactly what the payment path does', () => {
     /**
-     * This test caught its own subject changing. It used to assert the copy
-     * said "collects the full amount in one payment", bound to
-     * `createEscrowOrder(deal.id, deal.terms.amount)` — and when the advance
-     * charge landed, it failed, which is what it was for.
+     * This test has now caught its own subject changing twice, which is the
+     * whole reason it exists.
      *
-     * Now: the advance IS charged, the balance is not, and the copy says both.
+     * First it asserted the copy said "collects the full amount in one payment",
+     * bound to `createEscrowOrder(deal.id, deal.terms.amount)` — and it failed
+     * when the advance charge landed. Then it asserted the balance was "not
+     * switched on yet", and it failed when the balance charge landed. Both
+     * times the screen was about to tell a brand something untrue about money,
+     * and both times this is what stopped it.
+     *
+     * Now: both halves are charged, and each claim is tied to the code path
+     * that makes it true.
      */
-    const src = readFileSync(path.join(FRONTEND, 'components', 'deals', 'FinalTerms.jsx'), 'utf8');
-    assert.match(src, /advance is collected before work starts/i);
-    assert.match(src, /remaining 50% is\s*\n?\s*not switched on yet/i);
+    /*
+      Comments stripped, because this is an assertion about what the screen
+      SAYS. The component explains its own history in a comment that quotes the
+      old sentence, and a raw read counts that quote as the claim — which is how
+      a test about rendered copy fails on a note explaining why the copy changed.
+    */
+    const src = readFileSync(path.join(FRONTEND, 'components', 'deals', 'FinalTerms.jsx'), 'utf8')
+        .replace(/\{\/\*[\s\S]*?\*\/\}/g, '')
+        .replace(/\/\*[\s\S]*?\*\//g, '')
+        .replace(/^\s*\/\/.*$/gm, '');
 
+    assert.match(src, /advance is collected before work starts/i);
+    assert.match(src, /remaining 50% is charged once\s*\n?\s*you approve the deliverables/i);
+    assert.ok(
+        !/not switched on yet/i.test(src),
+        'the balance IS collected now — that sentence would be a lie about money',
+    );
+
+    // The advance order.
     const service = code('modules/deals/deals.service.js');
-    // The advance is what the order is raised for.
     assert.match(service, /const advance = deal\.escrow\?\.schedule\?\.advance\?\.amount/);
     assert.match(service, /createEscrowOrder\(orderKey, amount\)/);
-    // And nothing collects the balance, so release refuses rather than paying
-    // out money that was never taken.
-    assert.match(service, /The remaining 50% has not been paid into escrow/);
+
+    // And the balance order, raised against its own tranche.
+    const completion = code('modules/deals/completion.service.js');
+    assert.match(completion, /tranche: 'balance'/);
+    assert.match(completion, /createEscrowOrder\(orderKey, amount\)/);
+    assert.match(completion, /summary\.balance\.payable/,
+        'the balance is only payable once the work is approved');
 });
 
 /* ──────────────────────────── both sides see it ──────────────────────────── */
