@@ -6,6 +6,8 @@ import { fetchSocialStats } from '../../services/meta.service.js';
 import { getUploadUrl } from '../../services/storage.service.js';
 import { renderMediaKitPdf } from '../../services/mediakit.service.js';
 import { connectedPlatforms } from '../../services/socialConnect.service.js';
+import { readHistory, RANGES, DEFAULT_RANGE } from '../../services/socialHistory.service.js';
+import { SNAPSHOT_PLATFORMS } from '../../models/SocialSnapshot.js';
 import { brandVerificationLevel } from '../../services/verificationLevel.service.js';
 import { PLATFORMS } from '../../../shared/types.js';
 /** GET own profile (creator or brand). */
@@ -376,13 +378,16 @@ export const deletePortfolioItem = catchAsync(async (req, res) => {
 /**
  * Analytics (feature #9). Built entirely from data already stored on the
  * creator's own documents — current social snapshot, deal history, earnings.
- * IMPORTANT — honest limitation: this project does not (yet) persist a daily
- * social-stats snapshot, so a true day-by-day follower-growth chart cannot be
- * computed without fabricating numbers. Rather than invent one, this endpoint
- * returns real current-state and real historical deal/earnings series
- * (grouped by month from actual document timestamps). See
- * IMPLEMENTATION_CHANGELOG.md "Known gaps" for what a growth-history feature
- * would additionally require.
+ * This endpoint stays current-state plus real deal/earnings history, grouped by
+ * calendar month from actual document timestamps.
+ *
+ * The limitation this comment used to describe — no daily social snapshot, so
+ * no follower-growth chart without fabricating one — is now addressed, but not
+ * here: `SocialSnapshot` records one reading per platform per day from the
+ * sync, and `getSocialHistory` below serves it. The distinction is kept on
+ * purpose. This payload is the creator's *current* standing; growth is a
+ * separate read with its own coverage information, because a growth series
+ * that began three weeks ago has to be able to say so.
  */
 export const getAnalytics = catchAsync(async (req, res) => {
     if (req.auth.role !== 'creator') throw ApiError.forbidden('Analytics is currently creator-facing');
@@ -420,6 +425,37 @@ export const getAnalytics = catchAsync(async (req, res) => {
         earningsByMonth: earningsByMonth.map((d) => ({ year: d._id.y, month: d._id.m, total: d.total })),
         reviews: { average: reviewAgg[0]?.avg ?? 0, count: reviewAgg[0]?.count ?? 0 },
     });
+});
+
+/**
+ * GET /api/users/me/social-history?platform=&range=
+ *
+ * The recorded day-by-day history of one connected platform — the series the
+ * Analytics page charts, and the basis of every comparison badge on it.
+ *
+ * This is deliberately a read of `SocialSnapshot` and nothing else. It does not
+ * fall back to the current follower count when there is no history, and it does
+ * not fill gaps: an account connected yesterday has one point, and the page is
+ * expected to say so rather than draw a line. `coverage.firstEver` is what lets
+ * it say when the history starts.
+ *
+ * Not role-restricted, unlike `getAnalytics`. Brands connect social accounts
+ * too — `BrandProfile` carries the same `socialAccounts` shape — and the query
+ * is scoped to the caller's own id, so there is nothing here a creator may see
+ * that a brand may not see about themselves.
+ */
+export const getSocialHistory = catchAsync(async (req, res) => {
+    const platform = String(req.query.platform ?? 'instagram').toLowerCase();
+    if (!SNAPSHOT_PLATFORMS.includes(platform)) {
+        throw ApiError.badRequest('Unknown platform', { platform, allowed: SNAPSHOT_PLATFORMS });
+    }
+
+    const range = String(req.query.range ?? DEFAULT_RANGE).toUpperCase();
+    if (!Object.hasOwn(RANGES, range)) {
+        throw ApiError.badRequest('Unknown range', { range, allowed: Object.keys(RANGES) });
+    }
+
+    ok(res, await readHistory(req.auth.sub, platform, range));
 });
 
 /**

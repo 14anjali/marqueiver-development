@@ -86,7 +86,7 @@ export const env = {
         maxAttempts: Number(process.env.OTP_MAX_ATTEMPTS ?? 5),
         resendCooldownSeconds: Number(process.env.OTP_RESEND_COOLDOWN_SECONDS ?? 30),
         maxResends: Number(process.env.OTP_MAX_RESENDS ?? 3),
-        lockoutSeconds: Number(process.env.OTP_LOCKOUT_SECONDS ?? 900),
+        lockoutSeconds: Number(process.env.OTP_LOCKOUT_SECONDS ?? 90),
     },
     /** Kept for backward compatibility with existing callers. */
     otpTtlSeconds: Number(process.env.OTP_TTL_SECONDS ?? 300),
@@ -119,9 +119,27 @@ export const env = {
      */
     msg91: {
         authKey: process.env.MSG91_AUTH_KEY ?? '',
-        templateId: process.env.MSG91_WHATSAPP_TEMPLATE_ID ?? '',
-        senderId: process.env.MSG91_SENDER_ID ?? '',
-        otpVarName: process.env.MSG91_OTP_VAR_NAME ?? 'otp',
+
+        /**
+         * Delivery now runs on the WhatsApp outbound-message API, which
+         * addresses a template by NAME, not by the numeric id the older
+         * `/otp` endpoint took. `templateId` is gone rather than left unused:
+         * two template settings in the environment, one of which does nothing,
+         * is how a deployment ends up configuring the wrong one.
+         */
+        templateName: process.env.MSG91_WHATSAPP_TEMPLATE_NAME ?? 'marqueiver_otp_verify',
+        /** The WhatsApp business number registered with MSG91, digits only. */
+        integratedNumber: process.env.MSG91_WHATSAPP_NUMBER ?? '',
+        /** Must match the language the template was approved in. */
+        templateLanguage: process.env.MSG91_WHATSAPP_TEMPLATE_LANG ?? 'en',
+        /** Optional; only some MSG91 accounts require a namespace. */
+        templateNamespace: process.env.MSG91_WHATSAPP_NAMESPACE ?? '',
+
+        /** Where the outbound-message API lives — a different host from below. */
+        whatsappUrl: process.env.MSG91_WHATSAPP_URL
+            ?? 'https://api.msg91.com/api/v5/whatsapp/whatsapp-outbound-message/bulk/',
+
+        /** Still used by the provider-side verify/retry endpoints only. */
         baseUrl: process.env.MSG91_BASE_URL ?? 'https://control.msg91.com/api/v5',
         verifyWith: (process.env.MSG91_VERIFY_WITH ?? 'local').toLowerCase(),
         defaultCountryCode: process.env.DEFAULT_COUNTRY_CODE ?? '91',
@@ -145,6 +163,16 @@ export const env = {
     emailProvider: process.env.EMAIL_PROVIDER ?? 'resend',
 emailFrom: process.env.EMAIL_FROM ?? 'onboarding@resend.dev',
 resendApiKey: process.env.RESEND_API_KEY ?? '',
+
+    /**
+     * Where a "Still have a question?" enquiry from the public FAQ is delivered.
+     *
+     * It defaults to the address the product already shows people rather than
+     * to an empty string: an unset destination would make the contact form fail
+     * on a setting nobody knew existed, and the failure would look like the
+     * email provider being down.
+     */
+    supportEmail: process.env.SUPPORT_EMAIL ?? 'support@marqueiver.com',
     storageProvider: (process.env.STORAGE_PROVIDER ?? 'mock'),
     twilio: {
         sid: process.env.TWILIO_ACCOUNT_SID ?? '',

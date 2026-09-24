@@ -3,6 +3,7 @@ import { ApiError } from '../utils/apiError.js';
 import { describeError } from '../utils/describeError.js';
 import { InstagramAccount, InstagramMedia, FacebookPage } from '../models/index.js';
 import { resolveSocialProfile } from './socialConnect.service.js';
+import { recordSnapshot } from './socialHistory.service.js';
 import * as ig from './instagram.service.js';
 import * as fb from './facebook.service.js';
 
@@ -169,6 +170,25 @@ export async function syncInstagram(account, { mediaLimit = 25, withMediaInsight
             handle: account.username ? `@${account.username}` : 'Instagram',
             followers: account.followers ?? 0,
         });
+
+        /*
+          Today's reading, for the history the Analytics page charts.
+
+          It is the last thing the sync does and it cannot fail the sync — see
+          `recordSnapshot`. `account.insights` is read rather than the local
+          `insights` binding so that a run whose insights step failed still
+          records the follower counts it did get.
+
+          It is reported outside `report.steps` on purpose: `report.ok` is
+          computed from the steps, and a history write failing does not make
+          the sync itself partial — the creator's numbers did refresh.
+        */
+        report.snapshot = await recordSnapshot(account.user, 'instagram', {
+            followers: account.followers,
+            following: account.following,
+            contentCount: account.mediaCount,
+            insights: account.insights,
+        });
     } catch (err) {
         if (isAuthFailure(err)) {
             // The connection is dead until the person reconnects. Recording that
@@ -249,6 +269,19 @@ export async function syncFacebook(page, { postLimit = 25 } = {}) {
         await mirrorToCreatorProfile(page.user, 'facebook', {
             handle: page.username ? `@${page.username}` : (page.name ?? 'Facebook Page'),
             followers: page.followersCount ?? 0,
+        });
+
+        /*
+          Today's reading. See the note on the Instagram call above.
+
+          No `contentCount`: the only post number we hold for a Page is the
+          length of `recentPosts`, which is the last 25 we fetched and not the
+          Page's post count. Recording it would put a number in the history
+          that means something other than it appears to.
+        */
+        report.snapshot = await recordSnapshot(page.user, 'facebook', {
+            followers: page.followersCount,
+            insights: page.insights,
         });
     } catch (err) {
         if (isAuthFailure(err)) {

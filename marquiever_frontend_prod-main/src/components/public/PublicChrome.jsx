@@ -22,6 +22,7 @@ const LINKS = [
   { to: '/how-it-works', label: 'How it works' },
   { to: '/for-creators', label: 'For creators' },
   { to: '/for-brands', label: 'For brands' },
+  { to: '/about', label: 'About' },
   { to: '/faq', label: 'FAQ' },
 ];
 
@@ -184,6 +185,7 @@ export function PublicFooter() {
             ['/how-it-works', 'How it works'],
             ['/for-creators', 'For creators'],
             ['/for-brands', 'For brands'],
+            ['/about', 'About us'],
             ['/faq', 'FAQ'],
           ]}
         />

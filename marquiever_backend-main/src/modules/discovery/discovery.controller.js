@@ -274,7 +274,7 @@ export const getCreatorProfile = catchAsync(async (req, res) => {
      * Policy 13.5 — the documents behind a verification are never returned,
      * only the fact of it.
      */
-    const [user, socialVerification, completed, reviews] = await Promise.all([
+    const [user, socialVerification, completed, reviews, delivery] = await Promise.all([
         User.findById(profile.user).select('phoneVerified emailVerified createdAt').lean(),
         Verification.findOne({ subject: profile.user, kind: 'social', status: 'approved' })
             .select('_id').lean(),
@@ -288,11 +288,49 @@ export const getCreatorProfile = catchAsync(async (req, res) => {
         Deal.countDocuments({ creator: profile.user, state: 'completed' }),
         Review.find({ target: profile.user, direction: 'brand_to_creator', hidden: { $ne: true } })
             .select('rating').lean(),
+        /*
+          The delivery record, for the public snapshot.
+
+          A brand deciding whether to brief someone is asking two things a
+          rating does not answer: do they deliver on time, and does the work
+          get approved. Both are already on the deal — `workSubmissions[].late`
+          is stamped by the server when the submission is made, and
+          `reviewStatus` is the brand's own decision — so this is a count of
+          real records, not a score.
+
+          Deliberately projected to nothing but those two fields and the brand
+          id. A public endpoint should not be loading deal titles, amounts or
+          terms it has no intention of returning.
+        */
+        Deal.find({
+            creator: profile.user,
+            state: { $in: ['completed', 'submitted', 'revision', 'resolution'] },
+        }).select('brand state workSubmissions.late workSubmissions.reviewStatus').lean(),
     ]);
 
     const rating = reviews.length
         ? Number((reviews.reduce((s, r) => s + r.rating, 0) / reviews.length).toFixed(2))
         : null;
+
+    /*
+      Rates, not scores — and `null` wherever there is nothing to divide by.
+
+      "No collaborations have finished yet" and "every collaboration failed"
+      are opposite statements, and 0% says the second one. A new creator's
+      snapshot should be empty, not damning.
+    */
+    const subs = delivery.flatMap((d) => d.workSubmissions ?? []);
+    const reviewed = subs.filter((s) => s.reviewStatus === 'approved' || s.reviewStatus === 'rejected');
+
+    const pct = (n, d) => (d ? Math.round((n / d) * 100) : null);
+
+    const completedBrands = new Map();
+    for (const d of delivery) {
+        if (d.state !== 'completed' || !d.brand) continue;
+        const key = String(d.brand);
+        completedBrands.set(key, (completedBrands.get(key) ?? 0) + 1);
+    }
+    const repeatBrands = [...completedBrands.values()].filter((n) => n > 1).length;
 
     ok(res, {
         profile: {
@@ -308,6 +346,27 @@ export const getCreatorProfile = catchAsync(async (req, res) => {
                 // zero here would render as the worst creator on the platform.
                 rating,
                 ratingCount: reviews.length,
+
+                /*
+                  The public performance snapshot.
+
+                  Credibility signals only. Nothing financial is here and
+                  nothing financial is reachable from here: earnings, escrow,
+                  payouts and deal amounts live on `Transaction`, `Payout`,
+                  `Wallet` and `Deal.terms`, none of which this handler reads.
+                  The brand and campaign behind a past collaboration stay
+                  private too — those are the other party's business, which is
+                  why `completedCollaborations` is a number and not a list.
+                */
+                onTimeRate: pct(subs.filter((s) => s.late !== true).length, subs.length),
+                approvalRate: pct(reviewed.filter((s) => s.reviewStatus === 'approved').length,
+                    reviewed.length),
+                deliverablesSubmitted: subs.length,
+                // A single brand cannot have come back, so there is no rate to
+                // report until at least two collaborations have completed.
+                repeatBrandRate: completedBrands.size >= 2
+                    ? pct(repeatBrands, completedBrands.size)
+                    : null,
             },
         },
     });

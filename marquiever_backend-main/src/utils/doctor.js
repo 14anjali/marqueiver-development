@@ -87,8 +87,9 @@ async function main() {
     const msg91 = msg91ConfigStatus();
     section('WhatsApp — MSG91');
     console.log(`  MSG91_AUTH_KEY   ${describeSecret(env.msg91.authKey)}`);
-    console.log(`  TEMPLATE_ID      ${env.msg91.templateId ? `${GREEN}set${RESET}` : `${RED}not set${RESET}`}`);
-    console.log(`  OTP variable     ${env.msg91.otpVarName}`);
+    console.log(`  TEMPLATE_NAME    ${env.msg91.templateName || `${RED}not set${RESET}`}`);
+    console.log(`  WHATSAPP_NUMBER  ${env.msg91.integratedNumber ? `${GREEN}set${RESET}` : `${RED}not set${RESET}`}`);
+    console.log(`  template lang    ${env.msg91.templateLanguage}`);
     console.log(`  verify with      ${env.msg91.verifyWith}`);
     console.log(`  configured       ${tick(msg91.configured)}`);
     if (msg91.missing.length) console.log(`  ${RED}missing          ${msg91.missing.join(', ')}${RESET}`);

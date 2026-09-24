@@ -22,8 +22,30 @@ export const earnings = catchAsync(async (req, res) => {
         { $match: { toUser: new Types.ObjectId(req.auth.sub), type: 'escrow_release', status: 'success' } },
         { $group: { _id: null, total: { $sum: '$amount' }, count: { $sum: 1 } } },
     ]);
+    /*
+      Money that is funded and not yet released.
+
+      This matched `state: ['submitted', 'active']`, and **`active` is not a
+      Deal state** — the enum is in `Deal.js` and there has never been one by
+      that name. So the figure only ever counted deals sitting in `submitted`,
+      and a creator with work in progress, in revision, or in resolution saw
+      nothing held for it. It under-reported, silently, in the creator's
+      disfavour.
+
+      The set below is the states where escrow has been funded and the payout
+      has not happened. `escrow.funded` is the real condition — the state list
+      alone would otherwise sweep in `escrow_pending`, where the brand has not
+      paid yet and nothing is being held.
+    */
     const pending = await Deal.aggregate([
-        { $match: { creator: new Types.ObjectId(req.auth.sub), state: { $in: ['submitted', 'active'] } } },
+        {
+            $match: {
+                creator: new Types.ObjectId(req.auth.sub),
+                state: { $in: ['in_progress', 'submitted', 'revision', 'resolution', 'disputed'] },
+                'escrow.funded': true,
+                'escrow.releasedAt': null,
+            },
+        },
         { $group: { _id: null, total: { $sum: '$escrow.amount' } } },
     ]);
     ok(res, {

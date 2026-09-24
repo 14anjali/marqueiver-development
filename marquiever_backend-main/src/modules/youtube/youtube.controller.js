@@ -5,6 +5,7 @@ import { env } from '../../config/env.js';
 import { verifyAccess } from '../../utils/tokens.js';
 import { YouTubeChannel, User } from '../../models/index.js';
 import { resolveSocialProfile, pullSocialEntry } from '../../services/socialConnect.service.js';
+import { recordSnapshot } from '../../services/socialHistory.service.js';
 import * as youtubeService from '../../services/youtube.service.js';
 
 /**
@@ -69,6 +70,22 @@ async function persistProfile(userId, token, profile) {
   // Update user's connectedAccounts
   await User.findByIdAndUpdate(userId, {
     $addToSet: { connectedAccounts: 'youtube' },
+  });
+
+  /*
+    Today's reading, for the history the Analytics page charts.
+
+    Three counters is all YouTube gives us here, because this integration calls
+    the public Data API's `channels` resource and nothing else — there is no
+    YouTube Analytics call, so there is no per-day metric to record. Recording
+    the counters is still worth it: subscriber growth over time becomes real
+    from the first sync onward rather than something the page has to refuse to
+    draw. Like the Instagram and Facebook calls, it cannot fail this function.
+  */
+  await recordSnapshot(userId, 'youtube', {
+    followers: channel.subscriberCount,
+    contentCount: channel.videoCount,
+    lifetimeViews: channel.viewCount,
   });
 
   return channel;

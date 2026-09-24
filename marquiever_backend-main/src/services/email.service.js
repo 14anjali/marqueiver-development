@@ -58,7 +58,7 @@ export function emailConfigStatus() {
  * Send an email. Throws `ApiError` on failure — callers must not persist an OTP
  * for a message that was never accepted.
  */
-export async function sendEmail(to, subject, html) {
+export async function sendEmail(to, subject, html, { replyTo } = {}) {
     const provider = env.emailProvider;
 
     if (provider === 'mock') {
@@ -66,14 +66,23 @@ export async function sendEmail(to, subject, html) {
         return { delivered: false, mock: true };
     }
 
-    if (provider === 'resend') return sendViaResend(to, subject, html);
+    if (provider === 'resend') return sendViaResend(to, subject, html, { replyTo });
 
     throw new ApiError(500, 'EMAIL_PROVIDER_NOT_SUPPORTED',
         'Email delivery is not configured on this environment.',
         { provider, supported: ['resend', 'mock'] });
 }
 
-async function sendViaResend(to, subject, html) {
+/**
+ * `replyTo` is optional and additive — every existing caller omits it and their
+ * request body is unchanged.
+ *
+ * It exists for one case: a contact enquiry is sent *from* our verified sender
+ * (the enquirer's own domain is not ours to send as, and Resend would reject
+ * it), so without a reply-to the support inbox can read the enquiry and cannot
+ * answer it without copying the address out of the body by hand — every time.
+ */
+async function sendViaResend(to, subject, html, { replyTo } = {}) {
     const status = emailConfigStatus();
     if (!status.configured) {
         logger.error(`Email not configured — missing ${status.missing.join(', ') || '(unknown)'}`);
@@ -99,7 +108,15 @@ async function sendViaResend(to, subject, html) {
                 'Content-Type': 'application/json',
                 Authorization: `Bearer ${env.resendApiKey}`,
             },
-            body: JSON.stringify({ from: env.emailFrom, to, subject, html }),
+            body: JSON.stringify({
+                from: env.emailFrom,
+                to,
+                subject,
+                html,
+                // Omitted entirely when absent — Resend rejects `reply_to: null`,
+                // which is not the same as not sending the field.
+                ...(replyTo ? { reply_to: replyTo } : {}),
+            }),
         });
     } catch (err) {
         // DNS failure, TLS failure, egress blocked, Resend down.

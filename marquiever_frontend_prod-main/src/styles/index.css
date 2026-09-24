@@ -661,6 +661,20 @@ body {
   100% { transform: translateX(100%); }
 }
 
+/* A sparkline drawing itself, left to right.
+   `pathLength="1"` on the path normalises the dash maths, so this one rule
+   works for any shape without measuring it. The component omits the dash
+   entirely under prefers-reduced-motion, so there is nothing to animate
+   there — the media query below is the belt to that braces, for a line
+   rendered before the preference is read. */
+@keyframes mq-spark-draw {
+  from { stroke-dashoffset: 1; }
+  to   { stroke-dashoffset: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  [style*="mq-spark-draw"] { animation: none !important; stroke-dashoffset: 0 !important; }
+}
+
 /* A single expanding ring, not a throb — it should read as a heartbeat at the
    edge of vision, not compete with the content. */
 @keyframes pulsering {

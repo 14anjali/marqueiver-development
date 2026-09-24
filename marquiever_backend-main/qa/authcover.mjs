@@ -51,6 +51,7 @@ const PUBLIC = new Map([
   ['POST /api/payments/webhook', 'Cashfree webhook, HMAC-verified'],
   ['GET /api/policies', 'published policy documents'],
   ['GET /api/policies/:slug', 'published policy documents'],
+  ['POST /api/support/contact', 'public FAQ enquiry — rate-limited, fixed recipient, honeypot'],
 ]);
 
 const AUTH_NAMES = new Set(['authenticate']);

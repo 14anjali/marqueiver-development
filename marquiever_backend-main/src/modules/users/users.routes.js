@@ -17,6 +17,10 @@ router.patch('/me/onboarding-step', validate(c.saveOnboardingStepSchema), c.save
 router.post('/me/portfolio', validate(c.addPortfolioItemSchema), c.addPortfolioItem);
 router.delete('/me/portfolio/:itemId', c.deletePortfolioItem);
 router.get('/me/analytics', c.getAnalytics);
+// The recorded social history the Analytics page charts. Mounted here, on the
+// router `src/app.js` already carries, rather than as a new router — adding one
+// would mean editing `src/app.js`, which this project holds fixed.
+router.get('/me/social-history', c.getSocialHistory);
 router.get('/me/media-kit', c.getMediaKit);
 
 // Policy 1.3 — 18+ declaration, verified server-side.

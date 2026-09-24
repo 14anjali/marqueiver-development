@@ -226,6 +226,19 @@ export const api = {
   instagramProfile: () => req('/api/instagram/profile'),
   instagramSync: () => req('/api/instagram/sync', { method: 'POST' }),
 
+  /*
+    Account insights and media, both served from the last sync rather than
+    fetched live — the server does that deliberately so that opening Analytics
+    twice does not spend the app's Meta rate-limit budget on identical numbers.
+    Both carry `syncedAt`, which is what lets the page say how fresh the
+    figures are instead of implying they are live.
+
+    Each metric arrives as `{ available, value }`: a metric Meta would not
+    serve is absent, never a zero. Read them that way.
+  */
+  instagramInsights: () => req('/api/instagram/insights'),
+  instagramMedia: (limit = 25) => req(`/api/instagram/media?limit=${limit}`),
+
   // ---- Facebook Pages ----
   facebookAuthUrl: () => req('/api/auth/facebook'),
   facebookProfile: () => req('/api/facebook/profile'),
@@ -269,6 +282,10 @@ export const api = {
   /** Sync one Page; without an id every connected Page is refreshed. */
   syncFacebookPage: (pageId) =>
     req('/api/facebook/sync', { method: 'POST', body: pageId ? { pageId } : undefined }),
+
+  /** Page insights + the five posts with the most reactions, from the last sync. */
+  facebookInsights: (pageId) =>
+    req(`/api/facebook/insights${pageId ? `?pageId=${encodeURIComponent(pageId)}` : ''}`),
 
   facebookPosts: (limit = 25) => req(`/api/facebook/posts?limit=${limit}`),
   publishFacebookPost: ({ message, link }) =>
@@ -340,6 +357,20 @@ export const api = {
 
   // Analytics + Media Kit
   analytics: () => req('/api/users/me/analytics'),
+
+  /**
+   * The recorded day-by-day history of one connected platform.
+   *
+   * Reads `SocialSnapshot` and nothing else: there is no fallback to the
+   * current follower count and no gap filling, so an account connected
+   * yesterday comes back with one point and a `coverage.firstEver` date. The
+   * page is expected to say "history starts <date>" rather than draw a line
+   * through a single reading.
+   *
+   * `range` is one of 7D | 30D | 3M | 6M | 1Y; anything else is a 400.
+   */
+  socialHistory: (platform = 'instagram', range = '30D') =>
+    req(`/api/users/me/social-history?platform=${encodeURIComponent(platform)}&range=${encodeURIComponent(range)}`),
   // Downloads via an authenticated fetch (not a bare <a href>) so the JWT goes
   // in the Authorization header rather than a URL — a raw link can't carry
   // the auth header, and adding query-token support to the auth middleware
@@ -398,6 +429,16 @@ export const api = {
   requestRevision: (id, note) => req(`/api/deals/${id}/request-revision`, { method: 'POST', body: { note } }),
   // Policy 15 — must be confirmed before deliverables can be submitted.
   confirmDisclosure: (id, payload) => req(`/api/deals/${id}/disclosure`, { method: 'POST', body: payload }),
+
+  /**
+   * "Still have a question?" on the public FAQ.
+   *
+   * `noAuth` deliberately: the people most likely to have a question are the
+   * ones who have not signed up. Sending the access token with it would also
+   * mean a stale token could 401 a form that has nothing to do with the session.
+   */
+  contactSupport: (payload) =>
+    req('/api/support/contact', { method: 'POST', body: payload, noAuth: true }),
 
   // Policy 24 — versioned policy acceptance.
   // `role` narrows the list to the policies that bind that role, so a Creator is

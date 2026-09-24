@@ -34,7 +34,13 @@ export function isLive() {
 export function msg91ConfigStatus() {
     const missing = [];
     if (!env.msg91.authKey) missing.push('MSG91_AUTH_KEY');
-    if (!env.msg91.templateId) missing.push('MSG91_WHATSAPP_TEMPLATE_ID');
+    if (!env.msg91.templateName) missing.push('MSG91_WHATSAPP_TEMPLATE_NAME');
+    /*
+      The outbound-message API sends *from* a specific WhatsApp business number
+      and will not infer one. Without it every send is rejected by MSG91, so it
+      belongs here with the other credentials rather than failing per-request.
+    */
+    if (!env.msg91.integratedNumber) missing.push('MSG91_WHATSAPP_NUMBER');
     return { configured: missing.length === 0, missing };
 }
 
@@ -127,7 +133,72 @@ function requireConfig() {
 }
 
 /**
- * Send `code` to `phone` over WhatsApp using the configured MSG91 template.
+ * POST the WhatsApp outbound-message API.
+ *
+ * A second caller rather than a parameter on `call()` above: this endpoint is on
+ * a different host, takes a JSON body instead of query parameters, and has no
+ * query string at all. Bending one function to cover both would make the shape
+ * of each request harder to read than having two.
+ *
+ * The error handling is deliberately identical — MSG91 answers 200 with
+ * `{type:'error'}` for business-level failures on this API too, so the HTTP
+ * status alone is not the success signal.
+ */
+async function postWhatsApp(body) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), env.msg91.timeoutMs);
+
+    let res;
+    try {
+        res = await fetch(env.msg91.whatsappUrl, {
+            method: 'POST',
+            signal: controller.signal,
+            headers: {
+                accept: 'application/json',
+                'content-type': 'application/json',
+                authkey: env.msg91.authKey,
+            },
+            body: JSON.stringify(body),
+        });
+    } catch (err) {
+        clearTimeout(timer);
+        logger.error(`MSG91 whatsapp-outbound-message unreachable: ${err?.message}`);
+        throw new ApiError(502, 'OTP_DELIVERY_FAILED',
+            'We could not send your WhatsApp code right now. Please try again in a moment.');
+    }
+    clearTimeout(timer);
+
+    const payload = await res.json().catch(() => ({}));
+
+    const failed = !res.ok || String(payload?.type).toLowerCase() === 'error';
+    if (failed) {
+        const detail = payload?.message ?? payload?.msg ?? `HTTP ${res.status}`;
+        logger.error(`MSG91 whatsapp-outbound-message failed: ${JSON.stringify(detail)}`);
+        throw new ApiError(502, 'OTP_DELIVERY_FAILED',
+            'We could not send your WhatsApp code right now. Please try again in a moment.',
+            { provider: 'msg91' });
+    }
+    return payload;
+}
+
+/**
+ * Send `code` to `phone` over WhatsApp using the approved MSG91 template.
+ *
+ * Delivery goes through the WhatsApp outbound-message API and the template is
+ * addressed by name (`MSG91_WHATSAPP_TEMPLATE_NAME`, default
+ * `marqueiver_otp_verify`).
+ *
+ * ── Where the code goes in the template ────────────────────────────────────
+ *
+ * Into **both** components, which is what a WhatsApp authentication template
+ * expects: `body_1` is the digits in the message text, and `button_1` is the
+ * one-tap copy-code button. Filling only the body leaves the button variable
+ * unsatisfied and Meta rejects the whole message, so an OTP template that looks
+ * correct in the dashboard would deliver nothing.
+ *
+ * Nothing else about the OTP changes: the code is still generated, hashed,
+ * expired and verified by this backend. This function only delivers it.
+ *
  * Returns `{ delivered, requestId }`. In mock mode nothing leaves the process —
  * the code is logged and returned to the caller as a dev code.
  */
@@ -142,16 +213,37 @@ export async function sendWhatsAppOtp(phone, code, { purpose = 'login' } = {}) {
 
     requireConfig();
 
-    const payload = await call('/otp', {
-        template_id: env.msg91.templateId,
-        mobile,
-        otp: code,
-        otp_length: String(code).length,
-        otp_expiry: Math.ceil(env.otp.ttlSeconds / 60),
-        realTimeResponse: '1',
-        ...(env.msg91.senderId ? { sender: env.msg91.senderId } : {}),
-        [env.msg91.otpVarName]: code,
-    }, { method: 'POST' });
+    const otp = String(code);
+
+    const payload = await postWhatsApp({
+        integrated_number: env.msg91.integratedNumber,
+        content_type: 'template',
+        payload: {
+            messaging_product: 'whatsapp',
+            type: 'template',
+            template: {
+                name: env.msg91.templateName,
+                language: {
+                    code: env.msg91.templateLanguage,
+                    policy: 'deterministic',
+                },
+                // Only sent when the account actually uses namespaces; an empty
+                // string here is rejected, which is not the same as omitting it.
+                ...(env.msg91.templateNamespace
+                    ? { namespace: env.msg91.templateNamespace }
+                    : {}),
+                to_and_components: [
+                    {
+                        to: [mobile],
+                        components: {
+                            body_1: { type: 'text', value: otp },
+                            button_1: { subtype: 'url', type: 'text', value: otp },
+                        },
+                    },
+                ],
+            },
+        },
+    });
 
     logger.info(`💬 WhatsApp OTP sent to ${MASK(mobile)} (${purpose})`);
     return { delivered: true, requestId: payload?.request_id ?? null };

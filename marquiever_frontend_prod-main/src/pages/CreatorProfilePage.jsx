@@ -413,6 +413,49 @@ export default function CreatorProfilePage() {
                   </div>
                 ))}
               </div>
+              {/*
+                The delivery record — the two things a rating does not answer.
+
+                Both are counts of real records: `late` is stamped by the
+                server when a submission is made, and the approval decision is
+                the brand's own. A rate with nothing to divide by is omitted
+                rather than shown as 0% — a creator who has not delivered yet
+                has not delivered late, and 0% would say they had.
+
+                Nothing financial appears here, and nothing financial is
+                reachable from this endpoint: earnings, escrow, payouts and
+                deal amounts are the creator's private business, and the
+                brands behind past collaborations are the other party's.
+              */}
+              {[['onTimeRate', 'Delivered on time'], ['approvalRate', 'Work approved']]
+                .some(([k]) => typeof stats[k] === 'number') && (
+                <div className="grid grid-cols-2 gap-3 mt-3">
+                  {[['onTimeRate', 'Delivered on time'], ['approvalRate', 'Work approved']]
+                    .filter(([k]) => typeof stats[k] === 'number')
+                    .map(([k, label]) => (
+                      <div key={k} className="rounded-xl2 border border-line p-3 min-w-0">
+                        <div className="font-display font-extrabold text-ink text-lg tnum">
+                          {stats[k]}%
+                        </div>
+                        <div className="text-[11px] text-muted break-words">{label}</div>
+                        {k === 'onTimeRate' && typeof stats.deliverablesSubmitted === 'number' && (
+                          <div className="text-[10px] text-muted mt-0.5">
+                            across {stats.deliverablesSubmitted} deliverable
+                            {stats.deliverablesSubmitted === 1 ? '' : 's'}
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                </div>
+              )}
+
+              {typeof stats.repeatBrandRate === 'number' && (
+                <p className="text-[11px] text-muted mt-3">
+                  <span className="font-semibold text-ink-soft tnum">{stats.repeatBrandRate}%</span>
+                  {' '}of the brands they finished work for came back.
+                </p>
+              )}
+
               {stats.memberSince && (
                 <p className="text-[11px] text-muted mt-3">
                   On Marqueiver since{' '}

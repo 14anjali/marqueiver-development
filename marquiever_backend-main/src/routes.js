@@ -16,6 +16,7 @@ import campaignsRoutes from './modules/campaigns/campaigns.routes.js';
 import policiesRoutes from './modules/policies/policies.routes.js';
 import walletRoutes from './modules/wallet/wallet.routes.js';
 import metaRoutes from './modules/meta/meta.routes.js';
+import supportRoutes from './modules/support/support.routes.js';
 const api = Router();
 api.use('/auth', authRoutes);
 // Instagram routes register both /auth/instagram* and /instagram* per SRS §5.
@@ -32,6 +33,7 @@ api.use('/reviews', reviewRoutes);
 api.use('/verifications', verificationRoutes);
 api.use('/notifications', notificationRoutes);
 api.use('/admin', adminRoutes);
+api.use('/support', supportRoutes);
 api.use('/', youtubeRoutes);
 api.use('/', facebookRoutes);
 /**

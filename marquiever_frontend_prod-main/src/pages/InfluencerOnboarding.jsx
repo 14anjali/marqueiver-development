@@ -7,6 +7,7 @@ import { Spinner, useToast, ErrorBlock } from '../lib/ui-state';
 import { Skeleton, SkeletonText, SuccessMark } from '../components/feedback';
 import { authStep, rise, withReducedMotion, usePrefersReducedMotion } from '../lib/motion';
 import { ContactVerify } from '../components/auth/ContactVerify';
+import { Modal } from '../components/overlay';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
 
@@ -86,6 +87,13 @@ export default function InfluencerOnboarding() {
   const [categories, setCategories] = useState([]);
   const [language, setLanguage] = useState('English');
   const [touched, setTouched] = useState(false);
+
+  /*
+    Shown between the two steps, never on its own. The profile is already saved
+    by the time this is true — the dialog reports what happened and explains why
+    there is a second step, it does not gate the save.
+  */
+  const [showCreated, setShowCreated] = useState(false);
 
   /** Load (or reload) what the server knows and resume at the right step. */
   const load = useCallback(async ({ silent = false } = {}) => {
@@ -173,7 +181,14 @@ export default function InfluencerOnboarding() {
         languages: [language],
       });
       await load({ silent: true });
-      setStep(2);
+      /*
+        The step no longer advances here. The save succeeded, so the dialog goes
+        up and `Continue` is what moves to the social step — `silent: true` above
+        is what makes that possible, since a non-silent reload would resume at
+        step 2 on its own and the dialog would open over a step the creator never
+        chose to reach.
+      */
+      setShowCreated(true);
     } catch (err) {
       toast.push(err.message, 'error');
     } finally {
@@ -346,6 +361,38 @@ export default function InfluencerOnboarding() {
         )}
         </motion.div>
       </AnimatePresence>
+
+      {/*
+        Between the two steps.
+
+        `dismissible={false}` on purpose. Escape or a click on the scrim would
+        dismiss the dialog without advancing, leaving the creator back on a
+        "Complete your profile" form that has already been saved — a step that
+        looks unfinished but cannot be finished again. Continue is the only exit,
+        which is also exactly what was asked for: the social step is reached by
+        pressing Continue and by nothing else.
+
+        The copy is the product's, verbatim. The rest — typography, the stacked
+        footer, focus handling, the scrim — is the shared `Modal`, so this looks
+        and behaves like every other dialog in Marqueiver rather than like a
+        second dialog system built for one screen.
+      */}
+      <Modal
+        open={showCreated}
+        dismissible={false}
+        size="sm"
+        title="Your account was created successfully! 🎉"
+        description="Connect at least one social account to get dashboard access."
+        footer={(
+          <button
+            data-autofocus
+            onClick={() => { setShowCreated(false); setStep(2); }}
+            className="btn-brand w-full sm:w-auto justify-center"
+          >
+            Continue <ChevRight className="w-4 h-4" />
+          </button>
+        )}
+      />
     </Shell>
   );
 }

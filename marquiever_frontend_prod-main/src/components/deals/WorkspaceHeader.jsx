@@ -156,7 +156,12 @@ export default function WorkspaceHeader({
         <Party
           label="Creator"
           name={creator?.displayName ?? 'Creator account unavailable'}
-          sub={creator?.headline || creator?.location || null}
+        sub={
+  creator?.headline ||
+  (creator?.location
+    ? [creator.location.city, creator.location.country].filter(Boolean).join(', ')
+    : null)
+}
           avatar={creator?.avatarUrl}
           to={creatorLink}
         />

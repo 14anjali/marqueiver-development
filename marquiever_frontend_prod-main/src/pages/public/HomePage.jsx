@@ -4,12 +4,13 @@ import * as Icons from '../../components/icons';
 import { PublicLayout } from '../../components/public/PublicChrome';
 import { HeroEcosystem } from '../../components/public/HeroEcosystem';
 import ClosingCta from '../../components/public/ClosingCta';
+import AudienceFlows from '../../components/public/AudienceFlows';
 import {
   Reveal, RevealItem, Parallax, AmbientGlow, WordReveal, Magnetic, useSectionProgress,
   fadeUp, scaleIn, useLiquidPointer, motion, useReducedMotion, EASE,
 } from '../../components/public/motion';
 import {
-  LIFECYCLE, PILLARS, INTELLIGENCE, CREATOR_STEPS, BRAND_STEPS, FEATURES,
+  LIFECYCLE, PILLARS, INTELLIGENCE, FEATURES,
 } from './content';
 
 /**
@@ -62,7 +63,7 @@ export default function HomePage() {
       <Pillars />
       <Flow />
       <Intelligence />
-      <Audiences />
+      <AudienceFlows />
       <Platform />
       <Trust />
       <ClosingCta />
@@ -605,90 +606,6 @@ function Intelligence() {
         </div>
       </div>
     </section>
-  );
-}
-
-/* ═══════════════════════════════════ audiences ══════════════════════════════ */
-
-function Audiences() {
-  return (
-    <section className="py-24 md:py-32 bg-bg border-y border-line">
-      <div className="container-wide">
-        <Reveal className="max-w-2xl mb-14">
-          <RevealItem variants={fadeUp}>
-            <p className="eyebrow">Two sides, one record</p>
-          </RevealItem>
-          <RevealItem variants={fadeUp}>
-            <h2 className="display-section mt-3">The same platform, read from either side</h2>
-          </RevealItem>
-        </Reveal>
-
-        <div className="grid lg:grid-cols-2 gap-6">
-          <AudienceColumn
-            eyebrow="For brands"
-            title="Hire on data, pay on delivery"
-            steps={BRAND_STEPS}
-            cta={{ to: '/signup?role=brand', label: 'Start hiring creators' }}
-            more={{ to: '/for-brands', label: 'More for brands' }}
-            tone="money"
-          />
-          <AudienceColumn
-            eyebrow="For creators"
-            title="Real offers, with the budget attached"
-            steps={CREATOR_STEPS}
-            cta={{ to: '/signup?role=creator', label: 'Join as a creator' }}
-            more={{ to: '/for-creators', label: 'More for creators' }}
-            tone="brand"
-          />
-        </div>
-      </div>
-    </section>
-  );
-}
-
-function AudienceColumn({ eyebrow, title, steps, cta, more, tone }) {
-  const accent = tone === 'money'
-    ? 'from-money-500/14 to-transparent'
-    : 'from-brand-500/14 to-transparent';
-
-  return (
-    <Reveal className="liquid-tile liquid-lit relative overflow-hidden p-7 sm:p-9" each={0.05}>
-      <div className={`absolute inset-x-0 top-0 h-44 bg-gradient-to-b ${accent} pointer-events-none`} />
-
-      <div className="relative">
-        <RevealItem variants={fadeUp}><p className="eyebrow">{eyebrow}</p></RevealItem>
-        <RevealItem variants={fadeUp}>
-          <h3 className="font-display font-extrabold text-2xl text-ink mt-3 tracking-tight">{title}</h3>
-        </RevealItem>
-
-        <ol className="mt-7 space-y-4">
-          {steps.map((s, i) => (
-            <RevealItem as="li" key={s.title} variants={fadeUp} className="flex gap-3.5">
-              <span className="w-6 h-6 rounded-full bg-white border border-line text-[11px] font-bold
-                               text-ink-soft flex items-center justify-center shrink-0 mt-0.5 tnum">
-                {i + 1}
-              </span>
-              <div className="min-w-0">
-                <p className="font-semibold text-[14.5px] text-ink leading-snug">{s.title}</p>
-                <p className="text-[13.5px] text-muted mt-1 leading-relaxed">{s.body}</p>
-              </div>
-            </RevealItem>
-          ))}
-        </ol>
-
-        <RevealItem variants={fadeUp} className="flex flex-wrap items-center gap-3 mt-8">
-          <Magnetic strength={5}>
-            <Link to={cta.to} className="btn-liquid !px-6 !py-3 !text-sm">{cta.label}</Link>
-          </Magnetic>
-          <Link
-            to={more.to}
-            className="link-slide text-sm font-semibold text-brand-700 inline-flex items-center gap-1"
-          >
-            {more.label} <Icons.ChevRight className="w-4 h-4" />
-          </Link>
-        </RevealItem>
-      </div>
-    </Reveal>
   );
 }
 

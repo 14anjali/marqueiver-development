@@ -13,6 +13,7 @@ import HomePage from './pages/public/HomePage';
 import { ForCreatorsPage, ForBrandsPage, HowItWorksPage, FaqPage } from './pages/public/RolePages';
 import { PolicyIndexPage, PolicyDetailPage } from './pages/public/PolicyPages';
 import DataDeletionPage from './pages/public/DataDeletionPage';
+import AboutPage from './pages/public/AboutPage';
 import InfluencerOnboarding from './pages/InfluencerOnboarding';
 import BrandOnboarding from './pages/BrandOnboarding';
 import InstagramCallback from './pages/InstagramCallback';
@@ -137,6 +138,7 @@ export default function App() {
             <Route path="/for-creators" element={<ForCreatorsPage />} />
             <Route path="/for-brands" element={<ForBrandsPage />} />
             <Route path="/faq" element={<FaqPage />} />
+            <Route path="/about" element={<AboutPage />} />
 
             {/* Policy 24 — real, public, versioned policy pages. The four named
                 on the signup consent line get short, memorable URLs; every
