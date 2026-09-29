@@ -149,6 +149,42 @@ export function DevCodeNote({ code }) {
   );
 }
 
+/**
+ * The Meta App Review notice.
+ *
+ * ── Why the whole sentence comes from the server ────────────────────────────
+ *
+ * This component takes a finished string and renders it. It does not know which
+ * email the review account is, does not know the code, and does not decide when
+ * to appear — the server sends `reviewNotice` on exactly one response, for
+ * exactly one configured address, and only while the mode is on. So neither the
+ * address nor the code is present anywhere in this bundle, and there is no
+ * client-side comparison that could be made to match a second address.
+ *
+ * ── Why it is not `DevCodeNote` with different words ────────────────────────
+ *
+ * They mean different things and must never be mistaken for one another.
+ * `DevCodeNote` means "this deployment sent nothing to anybody, to anyone's
+ * address". This means "one named test account has a fixed code, on a live
+ * deployment". Sharing the component would eventually show one message in the
+ * other's situation.
+ *
+ * Styled as a warning rather than a quiet hint on purpose: it appears on a
+ * production deployment, and anyone who sees it unexpectedly should notice.
+ */
+export function ReviewOtpNote({ notice }) {
+  if (!notice) return null;
+  return (
+    <div
+      role="status"
+      className="rounded-xl2 border border-money-200 bg-money-50 px-3.5 py-3 text-[13px]
+                 leading-relaxed text-money-800"
+    >
+      {notice}
+    </div>
+  );
+}
+
 /* ───────────────────────────────── fields ──────────────────────────────────── */
 
 /**

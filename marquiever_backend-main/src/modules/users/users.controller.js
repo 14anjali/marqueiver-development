@@ -9,6 +9,7 @@ import { connectedPlatforms, disconnectAllSocials } from '../../services/socialC
 import { readHistory, RANGES, DEFAULT_RANGE } from '../../services/socialHistory.service.js';
 import { SNAPSHOT_PLATFORMS } from '../../models/SocialSnapshot.js';
 import { brandVerificationLevel } from '../../services/verificationLevel.service.js';
+import { isMetaReviewEmail } from '../../utils/metaReview.js';
 import { PLATFORMS } from '../../../shared/types.js';
 /** GET own profile (creator or brand). */
 export const getMyProfile = catchAsync(async (req, res) => {
@@ -289,7 +290,33 @@ export const getOnboardingState = catchAsync(async (req, res) => {
         // signup verified is already on the account and is never re-requested.
         needs: {
             email: !user.email,
-            phone: !user.phone,
+            /**
+             * ── Meta App Review skips the mobile number ────────────────────
+             *
+             * Creator onboarding asks for whichever channel signup did not
+             * verify, and asks for it *verified* — so an email signup must add a
+             * mobile and confirm a WhatsApp OTP before step 1 will pass. A Meta
+             * reviewer has no number we can send that to, so the account cannot
+             * be finished and the integrations cannot be tested. That is the
+             * whole reason this exemption exists.
+             *
+             * It is decided here, server-side, from `user.email` as stored in the
+             * database — not from anything the client sends. The frontend needs
+             * no change at all: `asking` is computed from this `needs`, so a
+             * false here makes the contact step pass without a second code path
+             * that could drift from the real rule.
+             *
+             * What this does NOT do:
+             *
+             *  - It does not mark the phone verified. `known.phoneVerified` stays
+             *    false, because it is false, and the identity badge and the
+             *    "verified" discovery filter both read the real fields. Faking a
+             *    verification would be the one thing worse than skipping it.
+             *  - It does not touch `needs.social`. A connected Instagram or
+             *    Facebook account is precisely what Meta is reviewing, so the
+             *    reviewer is expected to connect one.
+             */
+            phone: !user.phone && !isMetaReviewEmail(user.email),
             categories: Math.max(0, MIN_CATEGORIES - categories.length),
             social: user.role === 'creator' && connected.length === 0,
         },

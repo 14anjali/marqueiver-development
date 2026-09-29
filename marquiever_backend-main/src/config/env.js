@@ -59,6 +59,71 @@ export const envFile = {
 
 const bool = (v, def = false) => v == null ? def : ['1', 'true', 'yes', 'on'].includes(v.toLowerCase());
 ;
+
+/**
+ * Read once, because two places reading the same variable with their own default
+ * is how two settings drift apart. The review OTP below has to be exactly this
+ * long or the code is unenterable.
+ */
+const OTP_LENGTH = Number(process.env.OTP_LENGTH ?? 6);
+
+/**
+ * Meta App Review — a fixed verification code for ONE configured email.
+ *
+ * ── Why this exists ─────────────────────────────────────────────────────────
+ *
+ * Meta's app reviewers have to be able to sign in to test the Facebook,
+ * Instagram and YouTube integrations. They cannot receive a WhatsApp OTP on a
+ * number they do not own, and they cannot read an inbox they do not have. So one
+ * named email gets a known code.
+ *
+ * ── This is an authentication bypass, so it is gated three times ─────────────
+ *
+ * The mode must be on, the email must match exactly, and even then the code is
+ * hashed, persisted, expired, attempt-capped and locked out exactly like a real
+ * one — `otp.service.js` changes only where the code comes from and the fact
+ * that nothing is sent. Nothing about verification is special-cased.
+ *
+ * ── Fail closed ─────────────────────────────────────────────────────────────
+ *
+ * `active` is false unless all three values are present AND the code is digits
+ * of exactly `OTP_LENGTH`. That last check is not pedantry: the OTP input renders
+ * exactly `OTP_LENGTH` boxes and the submit button stays disabled until they are
+ * full, so a four-digit review code against a six-digit input produces a screen
+ * the reviewer cannot get past — and no error explaining why. Half-configured is
+ * therefore treated as off, and `server.js` warns at boot.
+ *
+ * ── Turn it off after the review ────────────────────────────────────────────
+ *
+ * Whoever knows the email can read the code off the screen. That is the entire
+ * point of the feature, so it cannot be mitigated by hiding it — it is mitigated
+ * by the account being a single disposable Creator with no elevated access, and
+ * by `META_REVIEW_MODE` going back to false once Meta has finished.
+ */
+const metaReview = (() => {
+    const enabled = bool(process.env.META_REVIEW_MODE, false);
+    // Lower-cased and trimmed to match `normaliseIdentifier('email', …)` exactly.
+    // A configured address that differs only in case must still match.
+    const email = String(process.env.META_REVIEW_EMAIL ?? '').trim().toLowerCase();
+    const otp = String(process.env.META_REVIEW_OTP ?? '').trim();
+
+    const codeIsUsable = new RegExp(`^\\d{${OTP_LENGTH}}$`).test(otp);
+    const active = enabled && Boolean(email) && codeIsUsable;
+
+    return {
+        enabled,
+        email,
+        otp,
+        active,
+        /** Why it is off, for the boot warning. Never contains the code. */
+        misconfigured: enabled && !active
+            ? (!email
+                ? 'META_REVIEW_EMAIL is not set'
+                : `META_REVIEW_OTP must be exactly ${OTP_LENGTH} digits`)
+            : null,
+    };
+})();
+
 export const env = {
     nodeEnv: process.env.NODE_ENV ?? 'development',
     port: Number(process.env.PORT ?? 4000),
@@ -82,12 +147,15 @@ export const env = {
      */
     otp: {
         ttlSeconds: Number(process.env.OTP_TTL_SECONDS ?? 300),
-        length: Number(process.env.OTP_LENGTH ?? 6),
+        length: OTP_LENGTH,
         maxAttempts: Number(process.env.OTP_MAX_ATTEMPTS ?? 5),
         resendCooldownSeconds: Number(process.env.OTP_RESEND_COOLDOWN_SECONDS ?? 30),
         maxResends: Number(process.env.OTP_MAX_RESENDS ?? 3),
-        lockoutSeconds: Number(process.env.OTP_LOCKOUT_SECONDS ?? 90),
+        lockoutSeconds: Number(process.env.OTP_LOCKOUT_SECONDS ?? 900),
     },
+
+    /** Meta App Review test login — see the block above this object. */
+    metaReview,
     /** Kept for backward compatibility with existing callers. */
     otpTtlSeconds: Number(process.env.OTP_TTL_SECONDS ?? 300),
 

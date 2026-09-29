@@ -17,6 +17,19 @@ export function useOtpFlow({ purpose }) {
   const [identifier, setIdentifier] = useState('');
   const [sentTo, setSentTo] = useState('');
   const [devCode, setDevCode] = useState('');
+  /*
+    Meta App Review only, and only ever a server-supplied sentence.
+
+    Kept separate from `devCode` rather than reusing it: `devCode` means "this
+    deployment is in mock mode and sent nothing to anybody", and its note says
+    so. Conflating the two would put "Mock mode — no message was sent" in front
+    of a reviewer on a live deployment, and would make the review notice appear
+    for every user the day mock mode is switched on somewhere.
+
+    Nothing here knows the review address or the code. The server decides whether
+    to send this field at all; the client's only job is to render it.
+  */
+  const [reviewNotice, setReviewNotice] = useState('');
   const [code, setCode] = useState('');
   const [accountExists, setAccountExists] = useState(null);
   const [cooldown, setCooldown] = useState(0);
@@ -94,6 +107,7 @@ export function useOtpFlow({ purpose }) {
       setSentTo(data.sentTo);
       setAccountExists(data.accountExists);
       setDevCode(data.devCode ?? '');
+      setReviewNotice(data.reviewNotice ?? '');
       startCooldown(data.resendAvailableInSeconds ?? 30);
       return data;
     } catch (err) {
@@ -161,7 +175,7 @@ export function useOtpFlow({ purpose }) {
   }, [channel, identifier, code, startCooldown]);
 
   const reset = useCallback(() => {
-    setChannel(null); setIdentifier(''); setSentTo(''); setDevCode('');
+    setChannel(null); setIdentifier(''); setSentTo(''); setDevCode(''); setReviewNotice('');
     setCode(''); setAccountExists(null);
     setCooldownUntil(0); setCooldown(0);
     setError(null); setCodeState('idle'); setAttemptsLeft(null);
@@ -175,7 +189,7 @@ export function useOtpFlow({ purpose }) {
   }, []);
 
   return {
-    channel, identifier, sentTo, devCode, code, accountExists,
+    channel, identifier, sentTo, devCode, reviewNotice, code, accountExists,
     cooldown, sending, verifying, error, codeState, attemptsLeft,
     send, verify, reset, setCode: updateCode, setError, startCooldown,
   };

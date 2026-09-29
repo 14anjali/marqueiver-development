@@ -23,6 +23,7 @@ async function main() {
         logger.info(`🚀 Marqueiver API on http://localhost:${env.port} (${env.nodeEnv})`);
         logger.info(`   Integration mode: ${env.integrationMode} · AI: ${env.aiProvider}`);
         reportAuthProviders();
+        reportMetaReviewMode();
         // Policy 5.3 / 5.5 — review reminders, automatic completion, option C.
         startScheduler();
     });
@@ -33,6 +34,35 @@ async function main() {
     process.on('SIGINT', shutdown);
     process.on('SIGTERM', shutdown);
 }
+/**
+ * Say, at boot, whether a fixed verification code is live on this deployment.
+ *
+ * Two failure modes, and the quiet one is worse.
+ *
+ * Left ON after the review finishes, one address keeps a permanent known code —
+ * so it is announced loudly every time the server starts, rather than sitting in
+ * an env var nobody re-reads.
+ *
+ * Half-configured, it is OFF, and the reviewer meets a normal email OTP for an
+ * inbox they cannot open, with nothing on screen explaining why. That is the one
+ * that costs a review cycle, so the reason is printed.
+ *
+ * Neither branch prints the code.
+ */
+function reportMetaReviewMode() {
+    const cfg = env.metaReview;
+    if (cfg.active) {
+        logger.warn('   ⚠  META APP REVIEW MODE IS ON.');
+        logger.warn(`      ${cfg.email} signs in with the fixed configured code, and the code is shown on its OTP screen.`);
+        logger.warn('      Every other address uses the normal OTP flow. Set META_REVIEW_MODE=false when the review is finished.');
+        return;
+    }
+    if (cfg.misconfigured) {
+        logger.warn(`   ⚠  META_REVIEW_MODE is on but inactive — ${cfg.misconfigured}.`);
+        logger.warn('      The review address will be sent a normal OTP it cannot receive. Fix the value or turn the mode off.');
+    }
+}
+
 /**
  * Say plainly, at boot, whether this process can actually reach real users.
  *

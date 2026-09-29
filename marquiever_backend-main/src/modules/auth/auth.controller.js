@@ -158,6 +158,14 @@ export const requestEmailOtp = catchAsync(async (req, res) => {
         expiresInSeconds: result.expiresInSeconds,
         resendAvailableInSeconds: result.resendAvailableInSeconds,
         ...(result.devCode ? { devCode: result.devCode } : {}),
+        /*
+          Meta App Review only. A finished sentence, not the raw code in a field
+          of its own — the client renders it and knows nothing else, so neither
+          the review address nor the code lives in the frontend bundle. Absent
+          from every other response, including this same endpoint called with any
+          other email. See `isMetaReviewIdentifier` in services/otp.service.js.
+        */
+        ...(result.reviewNotice ? { reviewNotice: result.reviewNotice } : {}),
     });
 });
 

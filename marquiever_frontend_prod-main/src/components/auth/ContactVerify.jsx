@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { api } from '../../lib/api';
 import { useOtpFlow } from './useAuthFlow';
 import { OtpInput, ResendTimer, OtpAttempts } from './OtpInput';
-import { AuthError, DevCodeNote } from './AuthBits';
+import { AuthError, DevCodeNote, ReviewOtpNote } from './AuthBits';
 import { Spinner } from '../../lib/ui-state';
 import { Check } from '../icons';
 
@@ -144,7 +144,14 @@ export function ContactVerify({ channel, onVerified, title, hint }) {
             Code sent to <span className="font-semibold text-ink">{otp.sentTo}</span>.
           </p>
 
-          <DevCodeNote code={otp.devCode} />
+          {/*
+            Meta App Review takes precedence over the mock-mode hint, and the two
+            are never shown together: a reviewer facing both notes would have two
+            codes on screen and no way to tell which one to type.
+          */}
+          {otp.reviewNotice
+            ? <ReviewOtpNote notice={otp.reviewNotice} />
+            : <DevCodeNote code={otp.devCode} />}
 
           <OtpInput
             value={otp.code}

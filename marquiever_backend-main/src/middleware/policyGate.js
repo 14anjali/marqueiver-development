@@ -1,6 +1,7 @@
 import { Policy, PolicyAcceptance, User } from '../models/index.js';
 import { ApiError } from '../utils/apiError.js';
 import { env } from '../config/env.js';
+import { isMetaReviewEmail } from '../utils/metaReview.js';
 
 /**
  * Compliance gates — Policy 1.3, 1.14, 13.1.
@@ -70,12 +71,30 @@ export async function requireAdult(req, res, next) {
  */
 export async function requireBasicVerification(req, res, next) {
     try {
-        const user = await User.findById(req.auth.sub).select('phoneVerified emailVerified role');
+        const user = await User.findById(req.auth.sub).select('phoneVerified emailVerified email role');
         if (!user) return next(ApiError.unauthorized());
         if (user.role === 'admin') return next();
 
         if (env.requireDualVerification) {
-            if (!user.phoneVerified)
+            /**
+             * ── Meta App Review is exempt from the mobile half ─────────────
+             *
+             * A reviewer has no number we can send a WhatsApp code to, so under
+             * REQUIRE_DUAL_VERIFICATION they would be able to sign in and then be
+             * refused every action that matters — which is a worse outcome than
+             * being unable to sign in, because it looks like a broken product
+             * rather than a missing credential.
+             *
+             * The email half is NOT waived, and does not need to be: the review
+             * account verifies its email through the ordinary OTP flow, with the
+             * same hashing, expiry and attempt cap as anybody else. Only the
+             * channel that cannot physically reach a reviewer is skipped.
+             *
+             * This is a no-op while REQUIRE_DUAL_VERIFICATION is false, which is
+             * the current default — it is here so that turning the policy on does
+             * not silently strand the review account mid-review.
+             */
+            if (!user.phoneVerified && !isMetaReviewEmail(user.email))
                 return next(new ApiError(403, 'PHONE_VERIFICATION_REQUIRED', 'Verify your mobile number to continue.'));
             if (!user.emailVerified)
                 return next(new ApiError(403, 'EMAIL_VERIFICATION_REQUIRED', 'Verify your email address to continue.'));

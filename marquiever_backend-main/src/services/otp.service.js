@@ -11,6 +11,7 @@ import {
     isValidPhone,
 } from './msg91.service.js';
 import { Otp } from '../models/index.js';
+import { isMetaReviewEmail } from '../utils/metaReview.js';
 
 /**
  * One-time codes for phone (WhatsApp, via MSG91) and email.
@@ -208,6 +209,32 @@ export function isValidEmail(value) {
     return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(String(value ?? '').trim());
 }
 
+/**
+ * Is this the one email Meta App Review signs in with?
+ *
+ * Delegates to `utils/metaReview.js` rather than answering here, because the
+ * onboarding state and the verification gate ask the same question and are
+ * nowhere near this module. A bypass answered in three places is wider than
+ * anyone intends.
+ */
+export function isMetaReviewIdentifier(identifier) {
+    return isMetaReviewEmail(identifier);
+}
+
+/**
+ * The sentence shown on the OTP screen, composed here rather than in the client.
+ *
+ * The code has to reach the browser — a reviewer who cannot see it cannot sign
+ * in, which is the whole purpose. What is avoidable is the client knowing
+ * *anything* else: it does not hold the review email, does not hold the code, and
+ * does not decide when to show this. It renders a string the server chose to
+ * send, for one request, for one address. So neither the address nor the code
+ * appears anywhere in the frontend bundle.
+ */
+function metaReviewNotice() {
+    return `Meta App Review: Use OTP ${env.metaReview.otp} to continue testing this application.`;
+}
+
 export async function sendEmailOtp(rawEmail, purpose = 'login') {
     if (!isValidEmail(rawEmail)) {
         const err = new OtpThrottle('invalid_email', 1, 'Enter a valid email address.');
@@ -219,18 +246,47 @@ export async function sendEmailOtp(rawEmail, purpose = 'login') {
     const existing = await Otp.findOne({ channel: 'email', identifier });
     assertCanSend(existing);
 
-    const code = generateCode();
-
     /**
-     * Send first, persist second, deliberately.
+     * ── The Meta App Review address ────────────────────────────────────────
      *
-     * `sendEmail` throws on a delivery failure, so an email that never left the
-     * building leaves no challenge behind either. The alternative ordering
-     * produces the worst possible state: a user staring at "check your inbox"
-     * with a valid code they will never receive, blocked from resending by the
-     * cooldown that the failed attempt started.
+     * Two things differ for it, and only two: the code is the configured one
+     * rather than a random one, and nothing is sent anywhere.
+     *
+     * Everything below this branch is shared with every other user — the same
+     * `persist`, so the same bcrypt hash, the same TTL, the same resend counter,
+     * and the same `verifyChannelOtp` with its attempt cap and lockout. The
+     * review code is not "accepted specially"; it is a real challenge whose value
+     * happens to be known. That matters because it means there is no second
+     * verification path to get wrong.
+     *
+     * A resend re-enters here and derives the same code from configuration, so
+     * the reviewer can press resend as often as the cooldown allows and the code
+     * on screen stays correct. Nothing is sent on a resend either.
      */
-    if (isLiveMode()) {
+    const isReview = isMetaReviewIdentifier(identifier);
+    const code = isReview ? env.metaReview.otp : generateCode();
+
+    if (isReview) {
+        /*
+          No `sendEmail`, and no mock log either.
+
+          Skipping the log is the point, not an oversight: the mock branch below
+          prints the code, and in a deployment running with INTEGRATION_MODE=mock
+          that would put a working credential into the log stream for anything
+          that ships logs onward. This line records that a review code was issued
+          and deliberately does not contain it.
+        */
+        logger.info(`🔍 [META REVIEW] issued the configured review code for ${identifier} (${purpose}) — nothing sent`);
+    } else if (isLiveMode()) {
+        /**
+         * Send first, persist second, deliberately.
+         *
+         * `sendEmail` throws on a delivery failure, so an email that never left
+         * the building leaves no challenge behind either. The alternative
+         * ordering produces the worst possible state: a user staring at "check
+         * your inbox" with a valid code they will never receive, blocked from
+         * resending by the cooldown that the failed attempt started.
+         */
         await sendEmail(identifier, 'Your Marqueiver verification code', emailBody(code));
     } else {
         logger.info(`✉️  [MOCK EMAIL OTP] ${identifier} → ${code} (${purpose})`);
@@ -245,6 +301,11 @@ export async function sendEmailOtp(rawEmail, purpose = 'login') {
         expiresInSeconds: env.otp.ttlSeconds,
         resendAvailableInSeconds: env.otp.resendCooldownSeconds,
         ...devCodeFor(code),
+        /*
+          Present for the review address only. Composed server-side so the client
+          never holds the code or the address — see `metaReviewNotice`.
+        */
+        ...(isReview ? { reviewNotice: metaReviewNotice() } : {}),
     };
 }
 

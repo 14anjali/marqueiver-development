@@ -6,7 +6,7 @@ import dealRoutes from './modules/deals/deals.routes.js';
 import messagingRoutes from './modules/messaging/messaging.routes.js';
 import paymentRoutes from './modules/payments/payments.routes.js';
 import reviewRoutes from './modules/reviews/reviews.routes.js';
-import verificationRoutes from './modules/verifications/verifications.routes.js';
+import verificationRoutes from './modules/users/verifications/verifications.routes.js';
 import notificationRoutes from './modules/notifications/notifications.routes.js';
 import adminRoutes from './modules/admin/admin.routes.js';
 import instagramRoutes from './modules/instagram/instagram.routes.js';
