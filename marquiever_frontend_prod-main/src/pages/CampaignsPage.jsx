@@ -94,13 +94,13 @@ export default function CampaignsPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [search, isBrand]);
 
-  /** Put a draft or rejected campaign back into the review queue. */
-  async function submitForReview(campaignId) {
+  /** Take a finished draft live from the list, without reopening the wizard. */
+  async function publish(campaignId) {
     setSubmittingId(campaignId);
     try {
-      const { data } = await api.submitCampaignForReview(campaignId);
+      const { data } = await api.publishCampaign(campaignId);
       setCampaigns((list) => list.map((c) => (c._id === campaignId ? data : c)));
-      toast.push('Sent for review', 'success');
+      toast.push('Campaign is live', 'success');
     } catch (e) {
       // The publish gate answers with the checklist; send the brand to the
       // wizard's review step rather than making them hunt for what is missing.
@@ -136,7 +136,7 @@ export default function CampaignsPage() {
     <AppPage
       title={isBrand ? 'My campaigns' : 'Browse campaigns'}
       description={isBrand
-        ? 'Marqueiver reviews each campaign before creators can see it.'
+        ? 'Drafts are yours alone until you publish them.'
         : 'Open campaigns you can apply to right now.'}
       loading={loading}
       error={error}
@@ -147,7 +147,7 @@ export default function CampaignsPage() {
         : searching ? 'Nothing matches those filters' : 'No open campaigns right now'}
       emptySub={isBrand
         ? (filter === 'all'
-          ? 'Create your first campaign and it goes into review — usually decided within a day.'
+          ? 'Create your first campaign. It stays a private draft until you publish it, and creators can apply from the moment you do.'
           : 'Clear the filter to see your other campaigns.')
         : searching
           ? 'Try a broader search, or clear the filters to see everything that is open.'
@@ -184,7 +184,7 @@ export default function CampaignsPage() {
             key={c._id}
             campaign={c}
             busy={submittingId === c._id}
-            onSubmit={() => submitForReview(c._id)}
+            onPublish={() => publish(c._id)}
           />
         ) : (
           <CampaignCard key={c._id} campaign={c} />
@@ -264,12 +264,17 @@ function CampaignSearch({ value, onChange, onClear, active }) {
  * The brand's own campaign, which is a management row rather than a listing.
  *
  * Deliberately a different card from the creator's: what a brand needs here is
- * the state, the reviewer's reason when there is one, and the next action —
- * none of which a creator ever sees.
+ * the state, the next action, and — on the campaigns that went through the old
+ * approval queue — the reason they were turned down. None of which a creator
+ * ever sees.
+ *
+ * `publishable` is the server's `CAMPAIGN_EDITABLE_STATUSES`: a draft, and the
+ * two legacy review states, which are the brand's to publish now rather than
+ * documents waiting on a decision nobody is going to make.
  */
-function BrandCampaignCard({ campaign: c, busy, onSubmit }) {
+function BrandCampaignCard({ campaign: c, busy, onPublish }) {
   const reduced = usePrefersReducedMotion();
-  const needsResubmit = c.status === 'rejected' || c.status === 'draft';
+  const publishable = ['draft', 'pending_review', 'rejected'].includes(c.status);
 
   return (
     <motion.article
@@ -307,7 +312,7 @@ function BrandCampaignCard({ campaign: c, busy, onSubmit }) {
           )}
         </div>
 
-        {/* The reviewer's reason, where the brand can act on it. */}
+        {/* The old queue's reason, where the brand can act on it. */}
         {c.status === 'rejected' && c.review?.reason && (
           <p className="text-xs text-rose-700 bg-rose-50 rounded-lg p-2.5 mt-3 leading-relaxed">
             {c.review.reason}
@@ -315,15 +320,13 @@ function BrandCampaignCard({ campaign: c, busy, onSubmit }) {
         )}
 
         <div className="mt-3 space-y-2">
-          {needsResubmit && (
+          {publishable && (
             <>
               <Link to={`/campaigns/${c._id}/edit`} className="btn-outline w-full text-sm">
                 Continue editing
               </Link>
-              <button onClick={onSubmit} disabled={busy} className="btn-cta w-full text-sm">
-                {busy
-                  ? <Spinner className="w-4 h-4" />
-                  : c.status === 'rejected' ? 'Resubmit for review' : 'Submit for review'}
+              <button onClick={onPublish} disabled={busy} className="btn-cta w-full text-sm">
+                {busy ? <Spinner className="w-4 h-4" /> : 'Publish campaign'}
               </button>
             </>
           )}

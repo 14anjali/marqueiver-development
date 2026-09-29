@@ -5,7 +5,7 @@ import { User, CreatorProfile, BrandProfile, InstagramAccount, Deal, Transaction
 import { fetchSocialStats } from '../../services/meta.service.js';
 import { getUploadUrl } from '../../services/storage.service.js';
 import { renderMediaKitPdf } from '../../services/mediakit.service.js';
-import { connectedPlatforms } from '../../services/socialConnect.service.js';
+import { connectedPlatforms, disconnectAllSocials } from '../../services/socialConnect.service.js';
 import { readHistory, RANGES, DEFAULT_RANGE } from '../../services/socialHistory.service.js';
 import { SNAPSHOT_PLATFORMS } from '../../models/SocialSnapshot.js';
 import { brandVerificationLevel } from '../../services/verificationLevel.service.js';
@@ -595,6 +595,24 @@ export const deleteAccount = catchAsync(async (req, res) => {
     user.deletedAt = new Date();
     user.deletionReason = req.body.reason;
     await user.save();
+
+    /**
+     * Release every social account this person had connected.
+     *
+     * Before this, the `InstagramAccount` / `FacebookPage` / `YouTubeChannel`
+     * rows survived deletion with the deleted user's id still on them. Those
+     * are the rows `assertNotLinkedElsewhere` checks, so the provider account
+     * stayed claimed by an account that no longer exists: the next person to
+     * connect it — often the same human with a new Marqueiver account — was
+     * told it belonged to somebody else, and no endpoint could release it
+     * because releasing requires signing in as the deleted user.
+     *
+     * Deliberately after `user.save()`. The anonymisation is the deletion; if
+     * this were to fail, the account is still deleted and the social rows can
+     * be swept up by `utils/cleanup-orphaned-socials.js`. The reverse order
+     * would risk disconnecting somebody whose deletion then did not happen.
+     */
+    await disconnectAllSocials(userId);
 
     if (user.role === 'creator') {
         await CreatorProfile.findOneAndUpdate({ user: userId }, {

@@ -26,7 +26,21 @@ import { glowWash, headerWash } from './platform-theme';
  * Repeating it down the section would leave three loud bands fighting each
  * other; used once at the top of each, it reads as a chapter opening.
  */
-export function SectionShell({ theme, subtitle, counters, children, actions }) {
+export function SectionShell({
+  theme, subtitle, counters, children, actions,
+  /*
+    The platform's own picture, when the API returned one. Never a stock
+    avatar and never a generated one: a placeholder face beside a real
+    follower count reads as the creator's account, and it is not.
+  */
+  avatar,
+  /** The Page's cover photo, used as a header backdrop where one exists. */
+  cover,
+  /** Bio / about text, shown under the name. */
+  blurb,
+  /** Small factual chips — account type, category, website. */
+  meta,
+}) {
   const reduced = usePrefersReducedMotion();
 
   return (
@@ -38,11 +52,28 @@ export function SectionShell({ theme, subtitle, counters, children, actions }) {
       transition={reduced ? { duration: 0 } : { duration: 0.5, ease: [0.2, 0.7, 0.3, 1] }}
     >
       <header className="relative overflow-hidden px-4 sm:px-5 py-4">
-        <div
-          className="absolute inset-0 opacity-[0.07]"
-          style={{ background: headerWash(theme) }}
-          aria-hidden="true"
-        />
+        {/*
+          A real cover photo replaces the gradient rather than sitting on top
+          of it, and it is heavily dimmed: it is a backdrop for the Page's
+          name, not a picture to look at, and text has to stay readable over
+          whatever the creator happened to upload.
+        */}
+        {cover ? (
+          <>
+            <div
+              className="absolute inset-0 bg-center bg-cover"
+              style={{ backgroundImage: `url(${cover})` }}
+              aria-hidden="true"
+            />
+            <div className="absolute inset-0 bg-white/82 backdrop-blur-[2px]" aria-hidden="true" />
+          </>
+        ) : (
+          <div
+            className="absolute inset-0 opacity-[0.07]"
+            style={{ background: headerWash(theme) }}
+            aria-hidden="true"
+          />
+        )}
         <div
           className="pointer-events-none absolute -top-16 -left-10 w-56 h-56 rounded-full"
           style={{ background: glowWash(theme), filter: 'blur(44px)' }}
@@ -50,22 +81,29 @@ export function SectionShell({ theme, subtitle, counters, children, actions }) {
         />
 
         <div className="relative flex flex-wrap items-center gap-3">
-          <span
-            className="w-11 h-11 rounded-xl2 grid place-items-center shrink-0 shadow-raised"
-            style={{ background: headerWash(theme) }}
-          >
-            <Platform name={theme.id} className="w-6 h-6" />
-          </span>
+          <PlatformAvatar theme={theme} src={avatar} />
 
           <div className="min-w-0 flex-1">
             <h2 className="font-display font-extrabold text-ink text-lg leading-tight">
               {theme.label} analytics
             </h2>
-            {subtitle && <p className="text-[11px] text-muted mt-0.5">{subtitle}</p>}
+            {subtitle && <p className="text-[11px] text-muted mt-0.5 truncate">{subtitle}</p>}
           </div>
 
           {actions}
         </div>
+
+        {blurb && (
+          <p className="relative text-[12.5px] text-ink-soft mt-2.5 leading-relaxed max-w-2xl">
+            {blurb}
+          </p>
+        )}
+
+        {meta?.length > 0 && (
+          <div className="relative flex flex-wrap gap-1.5 mt-2.5">
+            {meta}
+          </div>
+        )}
 
         {counters?.length > 0 && (
           <div className="relative grid grid-cols-2 sm:grid-cols-4 gap-2 mt-4">
@@ -76,6 +114,36 @@ export function SectionShell({ theme, subtitle, counters, children, actions }) {
 
       <div className="p-4 sm:p-5 space-y-4 bg-bg/40">{children}</div>
     </motion.section>
+  );
+}
+
+/**
+ * The account's real picture, with the platform mark behind it.
+ *
+ * The mark is not a fallback that appears only on failure — it is always the
+ * layer underneath, so a picture that fails to load (Meta's CDN URLs expire,
+ * routinely) reveals the platform rather than a broken-image glyph. A creator
+ * whose account has no picture gets the mark, which is true, rather than a
+ * stand-in face, which is not.
+ */
+export function PlatformAvatar({ theme, src, size = 'w-11 h-11', mark = 'w-6 h-6' }) {
+  return (
+    <span
+      className={`${size} rounded-xl2 grid place-items-center shrink-0 shadow-raised
+                  relative overflow-hidden`}
+      style={{ background: headerWash(theme) }}
+    >
+      <Platform name={theme.id} className={mark} />
+      {src && (
+        <img
+          src={src}
+          alt=""
+          loading="lazy"
+          className="absolute inset-0 w-full h-full object-cover"
+          onError={(e) => { e.currentTarget.style.display = 'none'; }}
+        />
+      )}
+    </span>
   );
 }
 
@@ -167,8 +235,24 @@ export function MultiMiniArea({ series, height = 56, className = '' }) {
   const reduced = usePrefersReducedMotion();
   const gid = useId();
 
+  /*
+    `id` names this series' fill gradient and is interpolated into an SVG
+    `url(#…)` reference, so anything that is not id-safe silently breaks the
+    fill rather than erroring: the reference fails to resolve, SVG falls back to
+    black, and the sparkline renders as a solid rectangle. A caller passing a
+    human caption as the id — which is an easy thing to do, and was done — got
+    exactly that.
+
+    Slugged here rather than only at the call sites, because a shared component
+    that turns black on a plausible input is a trap. `idx` keeps two series that
+    slug to the same string apart.
+  */
   const drawable = (series ?? [])
-    .map((s) => ({ ...s, values: (s.values ?? []).filter((v) => typeof v === 'number' && Number.isFinite(v)) }))
+    .map((s, idx) => ({
+      ...s,
+      gradId: `${String(s.id ?? idx).replace(/[^a-zA-Z0-9_-]/g, '-')}-${idx}`,
+      values: (s.values ?? []).filter((v) => typeof v === 'number' && Number.isFinite(v)),
+    }))
     .filter((s) => s.values.length >= 2);
 
   if (!drawable.length) {
@@ -193,7 +277,7 @@ export function MultiMiniArea({ series, height = 56, className = '' }) {
     >
       <defs>
         {drawable.map((s) => (
-          <linearGradient key={s.id} id={`mini-${gid}-${s.id}`} x1="0" y1="0" x2="0" y2="1">
+          <linearGradient key={s.gradId} id={`mini-${gid}-${s.gradId}`} x1="0" y1="0" x2="0" y2="1">
             <stop offset="0%" stopColor={s.stroke} stopOpacity="0.26" />
             <stop offset="100%" stopColor={s.stroke} stopOpacity="0" />
           </linearGradient>
@@ -212,8 +296,8 @@ export function MultiMiniArea({ series, height = 56, className = '' }) {
           .join(' ');
 
         return (
-          <g key={s.id}>
-            <path d={`${line} L${W},${H} L0,${H} Z`} fill={`url(#mini-${gid}-${s.id})`} />
+          <g key={s.gradId}>
+            <path d={`${line} L${W},${H} L0,${H} Z`} fill={`url(#mini-${gid}-${s.gradId})`} />
             <path
               d={line}
               fill="none"
@@ -246,9 +330,22 @@ export function MultiMiniArea({ series, height = 56, className = '' }) {
  * nothing Marqueiver connects to returns demographics, so this is the honest
  * thing that fits the same shape.
  */
-export function ShareRing({ pct, theme, label, value, size = 92 }) {
+export function ShareRing({ pct, theme, stroke, label, value, size = 92, children }) {
   const reduced = usePrefersReducedMotion();
   const safe = typeof pct === 'number' && Number.isFinite(pct) ? Math.max(0, Math.min(100, pct)) : null;
+
+  /*
+    `stroke` and `children` were added so the creator dashboard's profile-health
+    meter could be this component rather than a second ring drawn by hand. A
+    ring is twenty lines of SVG arithmetic and a dash-offset animation, and two
+    copies of that is how one of them ends up not honouring reduced motion.
+
+    Only the text block differs between the two uses — audience share prints a
+    follower count, profile health prints a checklist summary — so that block is
+    what `children` replaces. Both parameters are optional and every existing
+    caller passes neither, so the platform sections render exactly as before.
+  */
+  const colour = stroke ?? theme?.stroke ?? '#7C3AED';
 
   const R = (size - 10) / 2;
   const C = 2 * Math.PI * R;
@@ -262,7 +359,7 @@ export function ShareRing({ pct, theme, label, value, size = 92 }) {
             <motion.circle
               cx={size / 2} cy={size / 2} r={R}
               fill="none"
-              stroke={theme.stroke}
+              stroke={colour}
               strokeWidth="7"
               strokeLinecap="round"
               strokeDasharray={C}
@@ -274,16 +371,18 @@ export function ShareRing({ pct, theme, label, value, size = 92 }) {
           )}
         </svg>
         <span className="absolute inset-0 grid place-items-center">
-          <span className="stat-num text-sm" style={{ color: theme.stroke }}>
+          <span className="stat-num text-sm" style={{ color: colour }}>
             {safe === null ? '—' : `${Math.round(safe)}%`}
           </span>
         </span>
       </div>
 
-      <div className="min-w-0">
-        <p className="text-xs text-muted truncate">{label}</p>
-        <p className="stat-num text-lg mt-0.5">{compact(value)}</p>
-      </div>
+      {children ?? (
+        <div className="min-w-0">
+          <p className="text-xs text-muted truncate">{label}</p>
+          <p className="stat-num text-lg mt-0.5">{compact(value)}</p>
+        </div>
+      )}
     </div>
   );
 }

@@ -1,542 +1,585 @@
-import { useState, useEffect } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
-import { motion } from 'framer-motion';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { motion, AnimatePresence } from 'framer-motion';
 import AppShell from '../components/AppShell';
-import { VerifiedName, Rating, Avail } from '../components/ui';
-import RequirementForm from '../components/deals/RequirementForm';
-import { AnimatedNumber, Money, SkeletonCard, Progress } from '../components/feedback';
-import { Mail, MapPin, Star, Play, Send, Bookmark, Platform, ChevLeft, Image, ShieldCheck, Check } from '../components/icons';
+import AccountSettings from '../components/profile/AccountSettings';
+import ProfileNav, { SECTIONS, BRAND_SECTIONS } from '../components/profile/ProfileNav';
+import { profileCompleteness } from '../components/profile/completeness';
+import { brandCompleteness } from '../components/profile/brandCompleteness';
+import { SectionCard } from '../components/profile/shared';
+
+import Overview from '../components/profile/sections/Overview';
+import PersonalInfo from '../components/profile/sections/PersonalInfo';
+import SocialMedia from '../components/profile/sections/SocialMedia';
+import Portfolio from '../components/profile/sections/Portfolio';
+import WorkPreferences from '../components/profile/sections/WorkPreferences';
+import RateCard from '../components/profile/sections/RateCard';
+import BankPayments from '../components/profile/sections/BankPayments';
+import Verification from '../components/profile/sections/Verification';
+
+import BrandOverview from '../components/profile/brand/BrandOverview';
+import BusinessInformation from '../components/profile/brand/BusinessInformation';
+import BrandIdentity from '../components/profile/brand/BrandIdentity';
+import BrandSocial from '../components/profile/brand/BrandSocial';
+import PreviousWork from '../components/profile/brand/PreviousWork';
+import CampaignPreferences from '../components/profile/brand/CampaignPreferences';
+import PaymentBilling from '../components/profile/brand/PaymentBilling';
+import BrandVerification from '../components/profile/brand/BrandVerification';
+
+import { SkeletonList } from '../components/feedback';
+import { ErrorBlock, useToast } from '../lib/ui-state';
+import { FileText, Image as ImageIcon, BarChart, Wallet } from '../components/icons';
+import { page, withReducedMotion, usePrefersReducedMotion } from '../lib/motion';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
-import { useToast, ErrorBlock, EmptyBlock } from '../lib/ui-state';
-import { fmt } from '../lib/normalize';
-import { rise, stagger, page as pageMotion, withReducedMotion, usePrefersReducedMotion } from '../lib/motion';
 
 /**
- * A creator, as a brand sees them — the page Route 2's selection decision is
- * made on, and the step before a requirement is sent.
+ * The Creator Profile and Account Center.
  *
- * Earlier fixes kept here:
+ * ── What this replaces ──────────────────────────────────────────────────────
  *
- *  1. **The save state was always wrong on load.** `saved` initialised to
- *     `false` and nothing ever asked the server, so an already-shortlisted
- *     creator showed "Save creator" and clicking it produced a duplicate-save
- *     error. It now reads the saved list on mount.
+ * One 570-line scroll holding everything: identity, preferences, rate card,
+ * three social cards, a media-kit block and the destructive account controls,
+ * all stacked. Finding the rate card meant scrolling past two platform
+ * integrations, and "Save changes" and "Save preferences" were different
+ * buttons saving different subsets of the same form, several screens apart.
  *
- *  2. **`dataSource` was a grey pill either way.** "Live data" from a connected
- *     account and "self-reported" numbers a creator typed in looked identical,
- *     which is the one distinction a brand paying for reach needs.
+ * It is nine sections now, and the split is by *what the thing is* rather than
+ * by what the API endpoint happens to be — Personal Information saves through
+ * the same `PATCH /me/creator` as Work Preferences and Rate Card do, but they
+ * are three unrelated jobs and putting them on one screen only ever made the
+ * screen longer.
  *
- * What changed for Route 2:
+ * ── Overview is read-only, deliberately ─────────────────────────────────────
  *
- *  3. **The verification badge could not be true.** It read `d.verified`, and
- *     `verified` is not a field on CreatorProfile — so every creator on the
- *     platform, verified or not, rendered unverified. The server now derives
- *     `verification.identity` and `verification.social` the same way the
- *     applicant review queue does, and this reads those.
+ * It is the answer to "what do brands actually see about me", which is the
+ * question people open this page with. A preview that is also a form is neither:
+ * the fields look like inputs so it cannot be trusted as a preview, and the
+ * fields belong to eight different groups so it is useless as a form. Each
+ * block carries an Edit that moves to the section that owns it.
  *
- *  4. **"Invite to collaborate" sent a brief with no brief in it** — a
- *     generated title, the cheapest rate-card line, and the string "To be
- *     agreed during negotiation" as the deliverables. It now opens
- *     `RequirementForm`, which is the actual Route 2 hand-off.
+ * ── The section lives in the URL ────────────────────────────────────────────
  *
- *  5. **Audience and track record were missing.** A brand approaching a
- *     stranger has less to go on than one reading an application, so the two
- *     things an application would have supplied — who the audience is, and
- *     whether this creator has finished work before — are shown here.
+ * `?section=rates` rather than component state, so the browser Back button
+ * moves between sections, a section can be linked to from elsewhere in the
+ * product, and a reload stays where the user was. The completeness meter links
+ * straight into the section that would improve it, which only works because of
+ * this.
+ *
+ * ── Two roles, one route, two centres ───────────────────────────────────────
+ *
+ * This route serves both. `CreatorAccountCenter` and `BrandAccountCenter` share
+ * the shell — `ProfileNav`, the section frame, the completeness meter, the
+ * `?section=` URL — and nothing else, because the field sets barely overlap. A
+ * creator has a rate card and languages; a brand has a GSTIN and campaign
+ * preferences. One component branching on role through every section would be
+ * harder to read than two that each say what they mean.
  */
-
-export default function CreatorProfilePage() {
-  const { id } = useParams();
-  const nav = useNavigate();
+export default function ProfilePage() {
   const { user } = useAuth();
-  const toast = useToast();
-  const isBrand = user?.role === 'brand';
+  const isCreator = user?.role === 'creator';
+
+  return isCreator ? <CreatorAccountCenter /> : <BrandAccountCenter />;
+}
+
+/**
+ * A social provider sends the browser back here with its result in the query
+ * string and no section — so the default applies, Overview renders, and the
+ * connected-accounts card is not mounted at all.
+ *
+ * That is what made Facebook's Page chooser invisible: the backend finishes
+ * OAuth, redirects with `?fb=select-page`, and the one component that can open
+ * the chooser (`FacebookPages`) was never on the page to see it.
+ *
+ * The section is *written into the URL* rather than merely defaulted, and that
+ * is the load-bearing part: `FacebookPages` clears `fb` once it has acted on
+ * it, and a section that was only inferred from `fb` would collapse back to
+ * Overview at that moment — unmounting the chooser it had just opened.
+ */
+const PROVIDER_PARAMS = ['fb', 'ig', 'yt'];
+
+function useProviderReturnSection(params, setParams, requested) {
+  useEffect(() => {
+    if (requested) return;
+    if (!PROVIDER_PARAMS.some((k) => params.get(k))) return;
+
+    const next = new URLSearchParams(params);
+    next.set('section', 'social');
+    setParams(next, { replace: true });
+  }, [params, setParams, requested]);
+}
+
+/* ═══════════════════════════ creator account centre ══════════════════════════ */
+
+function CreatorAccountCenter() {
+  const [params, setParams] = useSearchParams();
   const reduced = usePrefersReducedMotion();
 
   const [profile, setProfile] = useState(null);
-  const [reviews, setReviews] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
-  const [saved, setSaved] = useState(false);
-  const [inviting, setInviting] = useState(false);
+  const [nonce, setNonce] = useState(0);
 
-  const load = async () => {
-    setLoading(true); setError(null);
-    try {
-      const { data } = await api.getCreator(id);
-      setProfile(data.profile);
-      if (data.profile?.user) {
-        api.reviewsForUser(data.profile.user)
-          .then((r) => setReviews(r.data || []))
-          .catch(() => {});
-      }
-    } catch (e) { setError(e); } finally { setLoading(false); }
-  };
-  useEffect(() => { load(); /* eslint-disable-next-line */ }, [id]);
+  // The live commission rate, for the rate card's take-home figures. A failure
+  // is not worth an error state — the rate card falls back to the published
+  // 12.5% and says so.
+  const [commissionPct, setCommissionPct] = useState(null);
 
-  // The save state has to come from the server, not from an optimistic default.
-  useEffect(() => {
-    if (!isBrand || !id) return;
-    api.listSavedCreators()
-      .then(({ data }) => setSaved((data || []).some((c) => c._id === id || c.user === profile?.user)))
-      .catch(() => {});
-  }, [isBrand, id, profile?.user]);
+  const requested = params.get('section');
+  const active = SECTIONS.some((s) => s.id === requested) ? requested : 'overview';
+
+  useProviderReturnSection(params, setParams, requested);
 
   /**
-   * Route 2's hand-off into the shared collaboration workflow. The deal the
-   * form creates is the same Deal a campaign application produces — same
-   * states, same negotiation, same escrow — so this navigates to the ordinary
-   * deal page rather than anywhere special.
+   * Load the profile.
+   *
+   * `profile` stays null until this succeeds, and no section renders without
+   * it. That is deliberate and load-bearing: the version this replaces caught
+   * the error, left the form bound to `{}`, rendered every field empty and then
+   * let "Save changes" write those blanks over a real profile. A failed load
+   * must not be able to become a destructive write.
    */
-  function onRequirementSent(deal) {
-    setInviting(false);
-    toast.push('Requirement sent — they can accept, decline or counter', 'success');
-    nav(`/deals/${deal._id}`);
-  }
+  useEffect(() => {
+    let alive = true;
+    setLoading(true);
+    setError(null);
 
-  async function toggleSave() {
-    if (!isBrand || !id) return;
-    const next = !saved;
-    setSaved(next); // optimistic — a heart that lags reads as broken
-    try {
-      if (next) await api.saveCreator(id); else await api.unsaveCreator(id);
-    } catch (e) {
-      setSaved(!next);
-      toast.push(e.message, 'error');
-    }
-  }
+    api.myProfile()
+      .then(({ data }) => { if (alive) setProfile(data ?? {}); })
+      .catch((e) => { if (alive) setError(e); })
+      .finally(() => { if (alive) setLoading(false); });
 
-  if (loading) {
-    return (
-      <AppShell>
-        <div className="max-w-[1400px] mx-auto px-4 sm:px-6 py-6" role="status" aria-live="polite">
-          <span className="sr-only">Loading profile…</span>
-          <div className="grid grid-cols-1 lg:grid-cols-[1fr_320px] gap-5">
-            <div className="space-y-4"><SkeletonCard /><SkeletonCard /></div>
-            <div className="space-y-4"><SkeletonCard /></div>
-          </div>
-        </div>
-      </AppShell>
-    );
-  }
+    return () => { alive = false; };
+  }, [nonce]);
 
-  if (error || !profile) {
-    return (
-      <AppShell>
-        <div className="max-w-2xl mx-auto py-10 px-4">
-          <ErrorBlock
-            error={error ?? { message: 'This creator profile could not be found.' }}
-            onRetry={load}
-          />
-        </div>
-      </AppShell>
-    );
-  }
+  useEffect(() => {
+    let alive = true;
+    api.platformStats()
+      .then(({ data }) => {
+        if (alive && typeof data?.commissionPct === 'number') setCommissionPct(data.commissionPct);
+      })
+      .catch(() => { /* the rate card has a documented fallback */ });
+    return () => { alive = false; };
+  }, []);
 
-  const d = profile;
-  const stats = d.stats ?? {};
-  const verification = d.verification ?? {};
-  /*
-    The server's rating is computed across every brand-to-creator review, not
-    just the page of reviews this component fetched, so it is the one to show.
-    The fetched list is still what renders the individual comments below.
-  */
-  const avgRating = stats.rating ?? (reviews.length
-    ? reviews.reduce((s, r) => s + r.rating, 0) / reviews.length
-    : null);
-  const ratingCount = stats.ratingCount ?? reviews.length;
-  const totalFollowers = (d.socialAccounts || []).reduce((s, p) => s + (p.followers ?? 0), 0);
-  const audience = d.audience ?? {};
-  const hasAudience = Boolean(audience.declaredAt) && [
-    audience.locations, audience.ageRanges, audience.genders, audience.interests,
-  ].some((a) => a?.length);
+  const go = useCallback((section) => {
+    setParams(section === 'overview' ? {} : { section }, { replace: false });
+    // A section change is a navigation, and landing halfway down the new
+    // section because the last one was long reads as the page being broken.
+    window.scrollTo({ top: 0, behavior: reduced ? 'auto' : 'smooth' });
+  }, [setParams, reduced]);
+
+  /** Every section reports its saved profile back, so the whole page stays in step. */
+  const onSaved = useCallback((next) => {
+    if (next) setProfile(next);
+  }, []);
+
+  /** After a social connect/disconnect the rollups change; re-read the profile. */
+  const refetch = useCallback(() => setNonce((n) => n + 1), []);
+
+  const completeness = useMemo(
+    () => (profile ? profileCompleteness(profile) : null),
+    [profile],
+  );
+
+  const current = SECTIONS.find((s) => s.id === active);
 
   return (
     <AppShell>
       <motion.div
-        variants={withReducedMotion(pageMotion, reduced)}
-        initial="hidden" animate="visible"
-        className="max-w-[1400px] mx-auto px-4 sm:px-6 py-4 sm:py-6"
+        variants={withReducedMotion(page, reduced)}
+        initial="hidden"
+        animate="visible"
+        className="max-w-[1180px] mx-auto px-4 sm:px-6 py-6 sm:py-8"
       >
-        <button
-          onClick={() => nav('/discover')}
-          className="inline-flex items-center gap-1 text-sm text-muted hover:text-ink mb-3 transition-colors focusable px-1 py-1"
-        >
-          <ChevLeft className="w-4 h-4" /> Back to search
-        </button>
+        <header className="mb-5 sm:mb-6">
+          <h1 className="font-display font-extrabold text-xl sm:text-2xl text-ink">
+            Profile &amp; account
+          </h1>
+          <p className="text-muted text-sm mt-1 max-w-prose leading-relaxed">
+            Everything brands see about you, and everything only you can see.
+          </p>
+        </header>
 
-        <motion.div
-          variants={withReducedMotion(stagger, reduced)}
-          initial="hidden" animate="visible"
-          className="grid grid-cols-1 lg:grid-cols-[1fr_320px] gap-5"
-        >
-          <div className="space-y-4 min-w-0">
-            {/* ── hero ──────────────────────────────────────────────── */}
-            <motion.section variants={withReducedMotion(rise, reduced)} className="card overflow-hidden">
-              <div className="relative h-28 sm:h-32 bg-gradient-to-br from-brand-600 via-brand-500 to-pink-500">
-                <span className="absolute inset-0 opacity-40 bg-[radial-gradient(120%_120%_at_20%_0%,rgba(255,255,255,.5),transparent_55%)]" aria-hidden="true" />
-              </div>
-
-              <div className="px-4 sm:px-5 pb-5">
-                <div className="flex flex-col sm:flex-row sm:items-start gap-4 -mt-10 sm:-mt-12">
-                  <div className="relative shrink-0">
-                    <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-full border-4 border-white bg-brand-100 grid place-items-center text-2xl font-display font-extrabold text-brand-700 shadow-raised">
-                      {(d.displayName || '?').slice(0, 1).toUpperCase()}
-                    </div>
-                    {/* `Avail` decides what to say now, and says nothing when
-                        availability is unknown — see components/ui.jsx. */}
-                    <span className="absolute -bottom-1 left-1/2 -translate-x-1/2">
-                      <Avail available={d.availability} />
-                    </span>
-                  </div>
-
-                  <div className="flex-1 min-w-0 sm:pt-12">
-                    <VerifiedName
-                      name={d.displayName}
-                      verified={Boolean(verification.identity)}
-                      className="font-display font-extrabold text-xl text-ink"
-                    />
-
-                    {/*
-                      Policy 13.1 levels, stated rather than reduced to one tick.
-                      "Identity verified" and "social verified" are different
-                      claims, and a brand paying a stranger should see which it
-                      has. Policy 13.5 — the documents behind either are never
-                      shown, and the server does not send them.
-                    */}
-                    <div className="flex flex-wrap gap-1.5 mt-1.5">
-                      {[
-                        ['identity', 'Identity verified', 'Phone and email confirmed'],
-                        ['social', 'Social verified', 'Account ownership confirmed'],
-                      ].map(([key, label, title]) => (
-                        <span
-                          key={key}
-                          title={verification[key] ? title : 'Not verified yet'}
-                          className={verification[key]
-                            ? 'pill-done inline-flex items-center gap-1'
-                            : 'pill-quiet inline-flex items-center gap-1'}
-                        >
-                          {verification[key] ? <Check className="w-3 h-3" /> : <ShieldCheck className="w-3 h-3" />}
-                          {verification[key] ? label : `No ${key} verification`}
-                        </span>
-                      ))}
-                    </div>
-                    {d.headline && <p className="text-sm text-muted mt-0.5">{d.headline}</p>}
-                    {(d.location?.city || d.location?.country) && (
-                      <p className="inline-flex items-center gap-1 text-sm text-muted mt-1">
-                        <MapPin className="w-3.5 h-3.5" />
-                        {[d.location?.city, d.location?.country].filter(Boolean).join(', ')}
-                      </p>
-                    )}
-                    {d.categories?.length > 0 && (
-                      <div className="flex flex-wrap gap-1.5 mt-2.5">
-                        {d.categories.map((t) => <span key={t} className="chip">{t}</span>)}
-                      </div>
-                    )}
-                  </div>
-
-                  <div className="hidden xl:flex gap-6 pt-12 text-center shrink-0">
-                    {[
-                      [<AnimatedNumber key="a" value={d.totalAudience ?? 0} format={fmt} />, 'Total audience'],
-                      [`${d.creatorScore ?? 0}/100`, 'Creator score'],
-                      [`${d.responseTimeHrs ?? 24}h`, 'Responds in'],
-                    ].map(([v, l]) => (
-                      <div key={l}>
-                        <div className="font-display font-extrabold text-lg text-ink tnum">{v}</div>
-                        <div className="text-[11px] text-muted">{l}</div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-
-                {d.bio && <p className="text-sm text-ink mt-4 leading-relaxed max-w-prose">{d.bio}</p>}
-              </div>
-            </motion.section>
-
-            {/* ── social reach ──────────────────────────────────────── */}
-            <motion.section variants={withReducedMotion(rise, reduced)} className="card p-4 sm:p-5">
-              <h2 className="font-display font-bold text-ink text-sm mb-3">Social reach</h2>
-              {!d.socialAccounts?.length ? (
-                <EmptyBlock
-                  title="No connected accounts"
-                  sub="This creator has not connected a social account, so their reach cannot be verified."
-                />
-              ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                  {d.socialAccounts.map((p) => {
-                    const live = p.dataSource === 'connected';
-                    return (
-                      <div key={p.platform} className="border border-line rounded-xl2 p-4">
-                        <div className="flex items-center gap-2.5">
-                          <Platform name={p.platform} className="w-8 h-8 shrink-0" />
-                          <div className="min-w-0">
-                            <div className="font-semibold text-ink text-sm capitalize">{p.platform}</div>
-                            <div className="text-[11px] text-muted truncate">{p.handle}</div>
-                          </div>
-                        </div>
-                        <div className="font-display font-extrabold text-2xl text-ink mt-3 tnum">
-                          <AnimatedNumber value={p.followers ?? 0} format={fmt} />
-                        </div>
-                        <div className="text-[11px] text-muted">
-                          Followers · {p.engagementRate ?? 0}% engagement
-                        </div>
-                        {totalFollowers > 0 && (
-                          <Progress value={p.followers ?? 0} max={totalFollowers} className="mt-2.5" />
-                        )}
-                        {/*
-                          Live and self-reported are different claims. A brand
-                          paying for reach needs to see which it is looking at.
-                        */}
-                        <span className={live ? 'pill-done mt-2.5 inline-flex' : 'pill-quiet mt-2.5 inline-flex'}>
-                          {live ? 'Verified from account' : 'Self-reported'}
-                        </span>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </motion.section>
-
-            {/* ── who watches them ──────────────────────────────────── */}
-            {hasAudience && (
-              <motion.section variants={withReducedMotion(rise, reduced)} className="card p-4 sm:p-5">
-                <div className="flex flex-wrap items-baseline justify-between gap-2 mb-1">
-                  <h2 className="font-display font-bold text-ink text-sm">Their audience</h2>
-                  <span className="pill-quiet">Creator-declared</span>
-                </div>
-                {/*
-                  Said plainly, once. No integration on the platform returns
-                  demographic breakdowns — Instagram's account insights are
-                  reach and engagement metrics — so this is the creator's own
-                  description. Presenting it as measured would be the Policy
-                  3.2 mistake `selfReportedMetrics` exists to prevent.
-                */}
-                <p className="text-xs text-muted leading-relaxed mb-3.5 max-w-prose">
-                  Described by the creator, not measured from their accounts. Last stated{' '}
-                  {new Date(audience.declaredAt).toLocaleDateString('en-IN', {
-                    day: 'numeric', month: 'short', year: 'numeric',
-                  })}.
-                </p>
-                <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-3.5">
-                  {[
-                    ['Mostly in', audience.locations],
-                    ['Mostly aged', audience.ageRanges],
-                    ['Mostly', audience.genders],
-                    ['Interested in', audience.interests],
-                  ].filter(([, v]) => v?.length).map(([label, values]) => (
-                    <div key={label}>
-                      <dt className="text-xs font-semibold text-muted">{label}</dt>
-                      <dd className="flex flex-wrap gap-1.5 mt-1.5">
-                        {values.map((v) => <span key={v} className="chip capitalize">{v}</span>)}
-                      </dd>
-                    </div>
-                  ))}
-                </dl>
-              </motion.section>
-            )}
-
-            {/* ── portfolio ─────────────────────────────────────────── */}
-            <motion.section variants={withReducedMotion(rise, reduced)} className="card p-4 sm:p-5">
-              <h2 className="font-display font-bold text-ink text-sm mb-3">Portfolio</h2>
-              {!d.portfolio?.length ? (
-                <EmptyBlock
-                  title="No work samples yet"
-                  sub="This creator has not uploaded any portfolio items."
-                  icon={<Image className="w-6 h-6" />}
-                />
-              ) : (
-                <div className="flex gap-3 overflow-x-auto no-scrollbar -mx-1 px-1 pb-1">
-                  {d.portfolio.map((item) => (
-                    <figure
-                      key={item._id}
-                      className="relative w-32 h-44 rounded-xl2 overflow-hidden shrink-0 bg-bg border border-line
-                                 transition-transform duration-300 hover:scale-[1.03]"
-                    >
-                      <img
-                        src={item.thumbnailUrl || item.mediaUrl}
-                        alt={item.title || 'Work sample'}
-                        loading="lazy"
-                        className="w-full h-full object-cover"
-                      />
-                      {item.mediaType === 'video' && (
-                        <span className="absolute bottom-2 left-2 text-white bg-black/45 rounded px-1.5 py-1 backdrop-blur-sm">
-                          <Play className="w-3 h-3" />
-                        </span>
-                      )}
-                    </figure>
-                  ))}
-                </div>
-              )}
-            </motion.section>
+        {loading ? (
+          <div className="lg:flex lg:gap-8">
+            <div className="hidden lg:block w-[260px] shrink-0">
+              <SkeletonList count={5} label="Loading your profile" />
+            </div>
+            <div className="flex-1 min-w-0">
+              <SkeletonList count={4} label="Loading your profile" />
+            </div>
           </div>
+        ) : error ? (
+          <div className="max-w-2xl">
+            <ErrorBlock error={error} onRetry={refetch} />
+          </div>
+        ) : profile ? (
+          <div className="lg:flex lg:gap-8 lg:items-start">
+            <ProfileNav
+              active={active}
+              onSelect={go}
+              completeness={completeness ? { ...completeness, onFix: go } : null}
+            />
 
-          {/* ── sidebar ─────────────────────────────────────────────── */}
-          <div className="space-y-4">
-            {isBrand && (
-              <motion.div variants={withReducedMotion(rise, reduced)} className="space-y-2">
-                <button onClick={() => setInviting(true)} className="btn-cta w-full py-3">
-                  Send a requirement <Send className="w-4 h-4" />
-                </button>
-                <button onClick={() => nav('/messages')} className="btn-outline w-full">
-                  <Mail className="w-4 h-4" /> Message
-                </button>
-                <button
-                  onClick={toggleSave}
-                  aria-pressed={saved}
-                  className={`btn-ghost w-full bg-white transition-colors ${saved ? 'text-pink-600 border-pink-200' : ''}`}
-                >
-                  <Bookmark className="w-4 h-4" /> {saved ? 'Shortlisted' : 'Shortlist'}
-                </button>
-              </motion.div>
-            )}
-
-            {/*
-              Track record. Counts only — the titles and the brands behind a
-              creator's past collaborations belong to those brands too, and
-              nobody agreed to appear on a public client list. The number is
-              still what a brand approaching a stranger wants: has this person
-              finished work here before.
-            */}
-            <motion.section variants={withReducedMotion(rise, reduced)} className="card p-4">
-              <h2 className="font-display font-bold text-ink mb-3 text-sm">Track record</h2>
-              <div className="grid grid-cols-2 gap-3">
-                {[
-                  ['Collaborations', stats.completedCollaborations ?? 0, 'completed here'],
-                  ['Rating', avgRating != null ? avgRating.toFixed(1) : '—',
-                    ratingCount ? `from ${ratingCount}` : 'no reviews yet'],
-                ].map(([label, value, note]) => (
-                  <div key={label} className="rounded-xl2 border border-line p-3 min-w-0">
-                    <div className="font-display font-extrabold text-ink text-lg tnum">{value}</div>
-                    <div className="text-[11px] text-muted break-words">{label}</div>
-                    <div className="text-[10px] text-muted mt-0.5 break-words">{note}</div>
-                  </div>
-                ))}
-              </div>
+            <div className="flex-1 min-w-0 mt-5 lg:mt-0">
               {/*
-                The delivery record — the two things a rating does not answer.
-
-                Both are counts of real records: `late` is stamped by the
-                server when a submission is made, and the approval decision is
-                the brand's own. A rate with nothing to divide by is omitted
-                rather than shown as 0% — a creator who has not delivered yet
-                has not delivered late, and 0% would say they had.
-
-                Nothing financial appears here, and nothing financial is
-                reachable from this endpoint: earnings, escrow, payouts and
-                deal amounts are the creator's private business, and the
-                brands behind past collaborations are the other party's.
+                `mode="wait"` so the outgoing section is gone before the next
+                arrives. Cross-fading two forms of different heights makes the
+                page jump, and these differ a lot — Overview is long, Rate Card
+                can be three rows.
               */}
-              {[['onTimeRate', 'Delivered on time'], ['approvalRate', 'Work approved']]
-                .some(([k]) => typeof stats[k] === 'number') && (
-                <div className="grid grid-cols-2 gap-3 mt-3">
-                  {[['onTimeRate', 'Delivered on time'], ['approvalRate', 'Work approved']]
-                    .filter(([k]) => typeof stats[k] === 'number')
-                    .map(([k, label]) => (
-                      <div key={k} className="rounded-xl2 border border-line p-3 min-w-0">
-                        <div className="font-display font-extrabold text-ink text-lg tnum">
-                          {stats[k]}%
-                        </div>
-                        <div className="text-[11px] text-muted break-words">{label}</div>
-                        {k === 'onTimeRate' && typeof stats.deliverablesSubmitted === 'number' && (
-                          <div className="text-[10px] text-muted mt-0.5">
-                            across {stats.deliverablesSubmitted} deliverable
-                            {stats.deliverablesSubmitted === 1 ? '' : 's'}
-                          </div>
-                        )}
-                      </div>
-                    ))}
-                </div>
-              )}
+              <AnimatePresence mode="wait" initial={false}>
+                <motion.div
+                  key={active}
+                  initial={reduced ? false : { opacity: 0, y: 8 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={reduced ? { opacity: 0 } : { opacity: 0, y: -4 }}
+                  transition={{ duration: 0.22, ease: [0.2, 0.7, 0.3, 1] }}
+                >
+                  <h2 className="sr-only">{current?.label}</h2>
 
-              {typeof stats.repeatBrandRate === 'number' && (
-                <p className="text-[11px] text-muted mt-3">
-                  <span className="font-semibold text-ink-soft tnum">{stats.repeatBrandRate}%</span>
-                  {' '}of the brands they finished work for came back.
-                </p>
-              )}
+                  {active === 'overview' && <Overview profile={profile} onEdit={go} />}
 
-              {stats.memberSince && (
-                <p className="text-[11px] text-muted mt-3">
-                  On Marqueiver since{' '}
-                  {new Date(stats.memberSince).toLocaleDateString('en-IN', { month: 'short', year: 'numeric' })}.
-                </p>
-              )}
-            </motion.section>
+                  {active === 'personal' && (
+                    <PersonalInfo profile={profile} onSaved={onSaved} />
+                  )}
 
-            <motion.section variants={withReducedMotion(rise, reduced)} className="card p-4 text-sm">
-              <h2 className="font-display font-bold text-ink mb-3 text-sm">Availability</h2>
-              <p className={`font-medium mb-2 ${d.availability ? 'text-jade-700' : 'text-muted'}`}>
-                {d.availability ? 'Open to new collaborations' : 'Not currently available'}
-              </p>
-              {[
-                ['Collaboration types', (d.collaborationTypes || []).join(' / ') || '—'],
-                ['Content types', (d.contentTypes || []).join(', ') || '—'],
-              ].map(([a, b]) => (
-                <div key={a} className="flex justify-between gap-3 py-1.5 border-b border-line last:border-0">
-                  <span className="text-muted shrink-0">{a}</span>
-                  <span className="text-ink font-medium text-right">{b}</span>
-                </div>
-              ))}
-            </motion.section>
+                  {active === 'social' && (
+                    <SocialMedia profile={profile} onChanged={refetch} />
+                  )}
 
-            <motion.section variants={withReducedMotion(rise, reduced)} className="card p-4">
-              <div className="flex items-center justify-between mb-3">
-                <h2 className="font-display font-bold text-ink text-sm">Reviews</h2>
-                {avgRating != null && <Rating value={avgRating.toFixed(1)} count={`${ratingCount}`} />}
-              </div>
-              {!reviews.length ? (
-                <p className="text-xs text-muted leading-relaxed">
-                  No reviews yet. Reviews appear once a collaboration completes and both sides have rated.
-                </p>
-              ) : reviews.slice(0, 3).map((r) => (
-                <div key={r._id} className="py-2.5 border-b border-line last:border-0">
-                  <span className="flex gap-0.5 text-money-500 mb-1" aria-label={`${r.rating} out of 5`}>
-                    {[...Array(5)].map((_, i) => (
-                      <Star key={i} className={`w-3 h-3 ${i >= r.rating ? 'opacity-20' : ''}`} />
-                    ))}
-                  </span>
-                  {r.text && <p className="text-xs text-muted leading-relaxed">{r.text}</p>}
-                  {/*
-                    Spelled month, like every other date on this page. The
-                    numeric `en-IN` default rendered "2/7/2026" next to "14 Aug
-                    2026" and "Mar 2024" — and a bare d/m/y is ambiguous to half
-                    the people reading it.
-                  */}
-                  <div className="text-[10px] text-muted mt-1 tnum">
-                    {new Date(r.createdAt).toLocaleDateString('en-IN', {
-                      day: 'numeric', month: 'short', year: 'numeric',
-                    })}
-                  </div>
-                </div>
-              ))}
-            </motion.section>
+                  {active === 'portfolio' && (
+                    <Portfolio profile={profile} onSaved={onSaved} />
+                  )}
 
-            {d.rateCard?.length > 0 && (
-              <motion.section variants={withReducedMotion(rise, reduced)} className="panel-money">
-                <h2 className="font-display font-bold text-money-700 mb-3 text-sm">Rates, from</h2>
-                {d.rateCard.map((r) => (
-                  <div key={r.contentType} className="flex justify-between items-baseline py-1.5 border-b border-money-100 last:border-0">
-                    <span className="text-muted capitalize text-sm">{r.contentType}</span>
-                    <Money amount={r.price} className="text-sm" />
-                  </div>
-                ))}
-              </motion.section>
-            )}
+                  {active === 'preferences' && (
+                    <WorkPreferences profile={profile} onSaved={onSaved} />
+                  )}
+
+                  {active === 'rates' && (
+                    <RateCard profile={profile} onSaved={onSaved} commissionPct={commissionPct} />
+                  )}
+
+                  {active === 'bank' && (
+                    <BankPayments profile={profile} onSaved={onSaved} />
+                  )}
+
+                  {active === 'verification' && <Verification />}
+
+                  {active === 'settings' && (
+                    <SettingsSection profile={profile} onProfileChange={setProfile} />
+                  )}
+                </motion.div>
+              </AnimatePresence>
+            </div>
           </div>
-        </motion.div>
+        ) : null}
       </motion.div>
-
-      {/*
-        Route 2's hand-off. The requirement is written here, not invented — see
-        components/deals/RequirementForm.jsx.
-      */}
-      <RequirementForm
-        open={inviting}
-        onClose={() => setInviting(false)}
-        creator={d}
-        onSent={onRequirementSent}
-      />
     </AppShell>
+  );
+}
+
+/* ───────────────────────────────── settings ────────────────────────────────── */
+
+/**
+ * Visibility, the media kit, and account deletion.
+ *
+ * `AccountSettings` is unchanged — it already owns Policy 3.3 visibility and
+ * the deletion flow, including the part that refuses while collaborations are
+ * in progress. The media kit joins it here because it is the last "about your
+ * account as a whole" item, and it had been floating between the rate card and
+ * the destructive controls on the old page.
+ */
+function SettingsSection({ profile, onProfileChange }) {
+  const [downloading, setDownloading] = useState(false);
+  const toast = useToast();
+
+  async function downloadKit() {
+    setDownloading(true);
+    try {
+      await api.downloadMediaKit(
+        `${(profile?.displayName || 'creator').replace(/\s+/g, '-')}-media-kit.pdf`,
+      );
+    } catch (e) {
+      toast.push(e.message, 'error');
+    } finally {
+      setDownloading(false);
+    }
+  }
+
+  return (
+    <div className="space-y-5">
+      <SectionCard
+        title="Media kit"
+        description="A one-page PDF built from your current profile, social stats and rate card — regenerated each time, so it is never out of date."
+        actions={
+          <button onClick={downloadKit} disabled={downloading} className="btn-brand text-sm justify-center">
+            {downloading
+              ? 'Building…'
+              : <><FileText className="w-4 h-4" /> Download PDF</>}
+          </button>
+        }
+      >
+        <div className="grid grid-cols-3 gap-3">
+          <QuickLink to="/portfolio" icon={ImageIcon} label="Portfolio" />
+          <QuickLink to="/analytics" icon={BarChart} label="Analytics" />
+          <QuickLink to="/earnings" icon={Wallet} label="Earnings" />
+        </div>
+      </SectionCard>
+
+      <AccountSettings
+        profile={profile}
+        isCreator
+        onProfileChange={onProfileChange}
+      />
+    </div>
+  );
+}
+
+function QuickLink({ to, icon: Icon, label }) {
+  return (
+    <Link
+      to={to}
+      className="card-interactive flex flex-col items-center gap-1.5 p-3 rounded-xl2 text-center focusable"
+    >
+      <Icon className="w-5 h-5 text-brand-600" />
+      <span className="text-xs font-medium text-ink">{label}</span>
+    </Link>
+  );
+}
+
+/* ════════════════════════════ brand account centre ═══════════════════════════ */
+
+/**
+ * The Brand Profile and Account Center.
+ *
+ * Nine sections, and deliberately no Team / Admin Access — the brand profile is
+ * about the business and how it collaborates, not about who at the company can
+ * sign in. `BrandProfile.teamMembers` still exists on the model and is left
+ * alone; it is simply not surfaced here.
+ *
+ * ── Everything goes through the existing APIs ──────────────────────────────
+ *
+ *   Business Information   PATCH /api/users/me/brand
+ *   Brand Identity         PATCH /api/users/me/brand + the presigned upload endpoint
+ *   Social Media           the existing Instagram / Facebook / YouTube OAuth
+ *   Previous Work          GET /api/campaigns and GET /api/deals, read-only
+ *   Campaign Preferences   PATCH /api/users/me/brand
+ *   Payment & Billing      PATCH /api/users/me/brand + GET /api/payments/transactions
+ *   Verification           POST and GET /api/verifications
+ *   Settings               DELETE /api/users/me
+ *
+ * No new endpoint was added for any of it. The backend changes were additive
+ * fields on `BrandProfile`, a projection that stops creators reading a brand's
+ * private business data, and making the social mirror resolve a brand profile
+ * as well as a creator one.
+ *
+ * ── Settings has no visibility toggle ──────────────────────────────────────
+ *
+ * `setProfileVisibility` is creator-only and `BrandProfile` has no
+ * `isPublished` field, so a toggle here would be a control with nothing behind
+ * it. `AccountSettings` already gates that block on `isCreator`, so it renders
+ * deletion alone — which is the real, working functionality.
+ */
+function BrandAccountCenter() {
+  const [params, setParams] = useSearchParams();
+  const reduced = usePrefersReducedMotion();
+
+  const [profile, setProfile] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
+  const [nonce, setNonce] = useState(0);
+
+  const requested = params.get('section');
+  const active = BRAND_SECTIONS.some((s) => s.id === requested) ? requested : 'overview';
+
+  useProviderReturnSection(params, setParams, requested);
+
+  /**
+   * Load the profile.
+   *
+   * `profile` stays null until this succeeds and no section renders without it,
+   * for the same reason as the creator centre: the page this replaces caught
+   * the load error, left the form bound to `{}` and let "Save changes" write
+   * those blanks over a real profile.
+   */
+  useEffect(() => {
+    let alive = true;
+    setLoading(true);
+    setError(null);
+
+    api.myProfile()
+      .then(({ data }) => { if (alive) setProfile(data ?? {}); })
+      .catch((e) => { if (alive) setError(e); })
+      .finally(() => { if (alive) setLoading(false); });
+
+    return () => { alive = false; };
+  }, [nonce]);
+
+  const go = useCallback((section) => {
+    setParams(section === 'overview' ? {} : { section }, { replace: false });
+    window.scrollTo({ top: 0, behavior: reduced ? 'auto' : 'smooth' });
+  }, [setParams, reduced]);
+
+  /**
+   * A section saved.
+   *
+   * `PATCH /me/brand` returns the updated document but NOT the derived
+   * `verificationLevel`, which only `GET /me/profile` computes. Carrying the
+   * existing one forward keeps the badge and the outstanding-requirements list
+   * from vanishing after an unrelated save; `refetch` is what recomputes it.
+   */
+  const onSaved = useCallback((next) => {
+    if (!next) return;
+    setProfile((prev) => ({
+      verificationLevel: prev?.verificationLevel,
+      ...next,
+    }));
+  }, []);
+
+  /**
+   * Re-read the profile from the server.
+   *
+   * Used after anything that changes derived state: a social connect or
+   * disconnect (which rewrites `socialAccounts`), and after a verification
+   * submission or a business-detail change that could move the Policy 13.1
+   * level.
+   */
+  const refetch = useCallback(() => setNonce((n) => n + 1), []);
+
+  const completeness = useMemo(
+    () => (profile ? brandCompleteness(profile) : null),
+    [profile],
+  );
+
+  const current = BRAND_SECTIONS.find((s) => s.id === active);
+
+  return (
+    <AppShell>
+      <motion.div
+        variants={withReducedMotion(page, reduced)}
+        initial="hidden"
+        animate="visible"
+        className="max-w-[1180px] mx-auto px-4 sm:px-6 py-6 sm:py-8"
+      >
+        <header className="mb-5 sm:mb-6">
+          <h1 className="font-display font-extrabold text-xl sm:text-2xl text-ink">
+            Brand &amp; account
+          </h1>
+          <p className="text-muted text-sm mt-1 max-w-prose leading-relaxed">
+            Everything creators see about your brand, and everything only you can see.
+          </p>
+        </header>
+
+        {loading ? (
+          <div className="lg:flex lg:gap-8">
+            <div className="hidden lg:block w-[260px] shrink-0">
+              <SkeletonList count={5} label="Loading your brand profile" />
+            </div>
+            <div className="flex-1 min-w-0">
+              <SkeletonList count={4} label="Loading your brand profile" />
+            </div>
+          </div>
+        ) : error ? (
+          <div className="max-w-2xl">
+            <ErrorBlock error={error} onRetry={refetch} />
+          </div>
+        ) : profile ? (
+          <div className="lg:flex lg:gap-8 lg:items-start">
+            <ProfileNav
+              active={active}
+              onSelect={go}
+              sections={BRAND_SECTIONS}
+              completeness={completeness ? { ...completeness, onFix: go } : null}
+            />
+
+            <div className="flex-1 min-w-0 mt-5 lg:mt-0">
+              <AnimatePresence mode="wait" initial={false}>
+                <motion.div
+                  key={active}
+                  initial={reduced ? false : { opacity: 0, y: 8 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={reduced ? { opacity: 0 } : { opacity: 0, y: -4 }}
+                  transition={{ duration: 0.22, ease: [0.2, 0.7, 0.3, 1] }}
+                >
+                  <h2 className="sr-only">{current?.label}</h2>
+
+                  {active === 'overview' && <BrandOverview profile={profile} onEdit={go} />}
+
+                  {active === 'business' && (
+                    // A business change can move the verification level, so the
+                    // save is followed by a re-read rather than a local merge.
+                    <BusinessInformation
+                      profile={profile}
+                      onSaved={(next) => { onSaved(next); refetch(); }}
+                    />
+                  )}
+
+                  {active === 'identity' && (
+                    <BrandIdentity profile={profile} onSaved={onSaved} />
+                  )}
+
+                  {active === 'social' && <BrandSocial onChanged={refetch} />}
+
+                  {active === 'work' && <PreviousWork profile={profile} />}
+
+                  {active === 'preferences' && (
+                    <CampaignPreferences profile={profile} onSaved={onSaved} />
+                  )}
+
+                  {active === 'billing' && (
+                    <PaymentBilling
+                      profile={profile}
+                      onSaved={(next) => { onSaved(next); refetch(); }}
+                    />
+                  )}
+
+                  {active === 'verification' && (
+                    <BrandVerification profile={profile} onEdit={go} />
+                  )}
+
+                  {active === 'settings' && (
+                    <BrandSettings profile={profile} onProfileChange={setProfile} />
+                  )}
+                </motion.div>
+              </AnimatePresence>
+            </div>
+          </div>
+        ) : null}
+      </motion.div>
+    </AppShell>
+  );
+}
+
+/**
+ * Brand settings.
+ *
+ * Account deletion, through the existing flow — including the part that refuses
+ * while collaborations are in progress, so a creator is never left with a deal
+ * against a closed account.
+ *
+ * No visibility toggle: see the note on `BrandAccountCenter`.
+ */
+function BrandSettings({ profile, onProfileChange }) {
+  return (
+    <div className="space-y-5">
+      <SectionCard
+        title="Your campaigns and collaborations"
+        description="Account settings live here; the day-to-day work has its own screens."
+      >
+        <div className="grid grid-cols-3 gap-3">
+          <QuickLink to="/campaigns" icon={FileText} label="Campaigns" />
+          <QuickLink to="/creators" icon={ImageIcon} label="Find creators" />
+          <QuickLink to="/deals" icon={BarChart} label="Deals" />
+        </div>
+      </SectionCard>
+
+      <AccountSettings
+        profile={profile}
+        isCreator={false}
+        onProfileChange={onProfileChange}
+      />
+    </div>
   );
 }

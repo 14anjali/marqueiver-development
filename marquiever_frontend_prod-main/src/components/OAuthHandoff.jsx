@@ -39,6 +39,14 @@ export default function OAuthHandoff({ platform, to }) {
   const meta = PLATFORM[platform] ?? { label: platform, key: platform };
   const outcome = params.get(meta.key);
   const failed = outcome === 'error' || params.get('error') != null;
+  /*
+    Facebook has a third outcome: the authorisation succeeded but nothing is
+    connected yet, because the person administers several Pages and has to say
+    which ones. Announcing "Facebook connected" there is a promise the next
+    screen then has to take back — and it is the screen that asks them to
+    choose, which makes the claim actively confusing.
+  */
+  const choosing = outcome === 'select-page';
 
   useEffect(() => {
     const q = params.toString();
@@ -96,12 +104,16 @@ export default function OAuthHandoff({ platform, to }) {
         </div>
 
         <h1 className="font-display font-extrabold text-lg text-ink">
-          {failed ? `${meta.label} didn’t connect` : `${meta.label} connected`}
+          {failed ? `${meta.label} didn’t connect`
+            : choosing ? `${meta.label} authorised`
+              : `${meta.label} connected`}
         </h1>
         <p className="text-sm text-muted mt-2 leading-relaxed">
           {failed
             ? 'Taking you back so you can try again.'
-            : 'Taking you back to Marqueiver.'}
+            : choosing
+              ? 'Taking you back to choose which Pages to connect.'
+              : 'Taking you back to Marqueiver.'}
         </p>
 
         {/*

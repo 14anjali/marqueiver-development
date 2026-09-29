@@ -358,30 +358,45 @@ const campaignSchema = new Schema({
      * Campaign lifecycle.
      *
      *   draft          — being written; only the brand sees it.
-     *   pending_review — submitted, waiting on Marqueiver. Not discoverable.
-     *   open           — approved and live; creators can find and apply.
-     *   rejected       — refused, with a reason the brand can act on.
+     *   open           — live; creators can find and apply.
      *   closed         — no longer accepting applications.
      *
-     * `pending_review` is the default because approval is the point: a campaign
-     * that defaulted to `open` would be live the instant it was created, which
-     * is what the model did before and what the flow document says it must not.
+     *   pending_review — legacy. Campaigns that were sitting in the old
+     *                    approval queue when it was removed.
+     *   rejected       — legacy. Campaigns an admin turned down while that
+     *                    queue existed, with the reason the brand was given.
      *
-     * `rejected` is a distinct state rather than a flag on `closed`, because a
-     * brand needs to tell "we turned this down, here is why, fix it and
-     * resubmit" apart from "this ran its course".
+     * ── Why publication no longer waits on an admin ────────────────────────
+     *
+     * A brand publishes its own campaign. The gate between a finished brief
+     * and a live one is `publishReadiness` — does this brief carry the
+     * deliverables, fee and dates a creator needs in order to apply — not a
+     * person in a queue. That gate is a property of the campaign and is
+     * enforced on every publish path in `campaigns.controller.js`.
+     *
+     * The two legacy values stay in the enum because mongoose validates on
+     * write, not on read: a campaign still holding `pending_review` would fail
+     * to save — including when a creator applies to it — the moment the value
+     * stopped being legal. Nothing writes them any more except the admin
+     * moderation endpoints, which still decide the campaigns already in that
+     * state, and `CAMPAIGN_EDITABLE_STATUSES` keeps both publishable by their
+     * own brand so none of them is stranded.
      */
     status: {
         type: String,
         enum: ['draft', 'pending_review', 'open', 'rejected', 'closed'],
-        default: 'pending_review',
+        default: 'draft',
         index: true,
     },
 
     /**
-     * The review record. Kept on the campaign rather than only in the audit log
-     * because the brand has to be shown the reason, and the audit log is
-     * admin-only.
+     * The review record.
+     *
+     * Written by the admin moderation endpoints and read by the brand — a
+     * rejection reason has to be shown to the brand, and the audit log is
+     * admin-only. New campaigns never enter review, so on those this stays at
+     * its defaults; it is kept because the campaigns that did go through the
+     * old queue still carry it and a brand can still be looking at one.
      */
     review: {
         submittedAt: Date,
@@ -395,7 +410,7 @@ const campaignSchema = new Schema({
         submissionCount: { type: Number, default: 0 },
     },
 
-    /** Set when an approved campaign first became visible to creators. */
+    /** Set when the campaign first became visible to creators. */
     publishedAt: Date,
 
     /**
@@ -411,10 +426,16 @@ const campaignSchema = new Schema({
 /** Statuses a creator may discover. Everything else is invisible to them. */
 export const CREATOR_VISIBLE_STATUSES = ['open'];
 
-/** Editing is allowed only before a campaign is live. */
+/**
+ * Editing is allowed only before a campaign is live.
+ *
+ * The two legacy review states are still here: a campaign left in the old
+ * queue is editable and publishable by its brand, which is what stops it being
+ * stranded now that nobody is going to decide it.
+ */
 export const CAMPAIGN_EDITABLE_STATUSES = ['draft', 'pending_review', 'rejected'];
 
-/** The reviewer's queue, oldest submission first. */
+/** The legacy moderation queue, oldest submission first. */
 campaignSchema.index({ status: 1, 'review.submittedAt': 1 });
 
 /**

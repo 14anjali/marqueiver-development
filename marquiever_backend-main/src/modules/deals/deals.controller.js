@@ -181,13 +181,58 @@ export const createDeal = catchAsync(async (req, res) => {
     }).catch(() => void 0);
     created(res, deal);
 });
+/**
+ * Every collaboration this account is part of, each one saying who it is with.
+ *
+ * ── Why the counterparty is computed here ──────────────────────────────────
+ *
+ * A Deal stores `brand` and `creator` as bare ObjectIds, so this list used to
+ * return two ids and a title and nothing that named the other side. Every
+ * screen rendering it therefore had `deal.title` as the only human string on
+ * the row — and a deal is titled by the brand that raised it, usually after
+ * the creator ("Annu — Diwali reels"). So a creator opened their own
+ * collaborations list and read their own name back as the heading of every
+ * row, with the brand nowhere on the screen.
+ *
+ * That is a mapping problem, not a copy problem, and it is fixed at the
+ * source: the server knows who is asking, so it answers with the party that
+ * is NOT them. A screen cannot pick the wrong side of a relationship it is
+ * never handed both sides of.
+ */
 export const listMyDeals = catchAsync(async (req, res) => {
     const role = req.auth.role;
     if (role !== 'creator' && role !== 'brand')
         throw ApiError.forbidden();
     const state = req.query.state;
     const deals = await listDealsForUser(req.auth.sub, role, state);
-    ok(res, deals);
+    if (!deals.length) return ok(res, []);
+
+    /*
+      Three queries for the whole page, not three per row. The profiles are
+      fetched in one `$in` each and the campaigns in one more — a lookup per
+      deal is how a list of twenty collaborations becomes sixty round trips.
+    */
+    const counterpartyIds = deals.map((d) => (role === 'creator' ? d.brand : d.creator)).filter(Boolean);
+    const campaignIds = deals.map((d) => d.campaign).filter(Boolean);
+
+    const Model = role === 'creator' ? BrandProfile : CreatorProfile;
+    const fields = role === 'creator' ? BRAND_PARTY_FIELDS : CREATOR_PARTY_FIELDS;
+
+    const [profiles, campaigns] = await Promise.all([
+        Model.find({ user: { $in: counterpartyIds } }).select(fields).lean(),
+        campaignIds.length
+            ? Campaign.find({ _id: { $in: campaignIds } }).select('title status category').lean()
+            : [],
+    ]);
+
+    const byUser = new Map(profiles.map((p) => [String(p.user), p]));
+    const byCampaign = new Map(campaigns.map((c) => [String(c._id), c]));
+
+    ok(res, deals.map((d) => ({
+        ...d,
+        counterparty: counterpartyView(d, role, byUser.get(String(role === 'creator' ? d.brand : d.creator))),
+        campaignSummary: d.campaign ? byCampaign.get(String(d.campaign)) ?? null : null,
+    })));
 });
 /**
  * Who the parties are, as the other side may see them.
@@ -203,6 +248,49 @@ export const listMyDeals = catchAsync(async (req, res) => {
  */
 const BRAND_PARTY_FIELDS = 'user companyName logo tagline industry location website verifications';
 const CREATOR_PARTY_FIELDS = 'user displayName avatarUrl headline location categories languages';
+
+/**
+ * The other side of one collaboration, from the reader's point of view.
+ *
+ * `role` is the reader's role, so the counterparty is always the opposite one:
+ * a creator is told about the brand, a brand about the creator. The shape is
+ * the same either way — `role`, `name`, `avatar`, `subtitle` — so a list row
+ * renders one party without branching on who is looking, which is where the
+ * original bug lived.
+ *
+ * `name` is null rather than "Unknown" when the profile is gone. A deleted
+ * account is a real state and the UI decides how to say so; inventing a name
+ * here would put a made-up party on a real collaboration.
+ */
+function counterpartyView(deal, role, profile) {
+    const other = role === 'creator' ? 'brand' : 'creator';
+    const base = {
+        role: other,
+        user: String(role === 'creator' ? deal.brand : deal.creator),
+        profileId: profile?._id ? String(profile._id) : null,
+    };
+
+    if (!profile) return { ...base, name: null, avatar: null, subtitle: null, verified: false };
+
+    return other === 'brand'
+        ? {
+            ...base,
+            name: profile.companyName ?? null,
+            avatar: profile.logo ?? null,
+            subtitle: [profile.industry, profile.location].filter(Boolean).join(' · ') || null,
+            // Policy 13.2 — only the business check the platform actually ran.
+            verified: Boolean(profile.verifications?.business),
+        }
+        : {
+            ...base,
+            name: profile.displayName ?? null,
+            avatar: profile.avatarUrl ?? null,
+            subtitle: profile.headline
+                || [profile.location?.city, profile.location?.country].filter(Boolean).join(', ')
+                || null,
+            verified: false,
+        };
+}
 
 export const getDeal = catchAsync(async (req, res) => {
     // Not lean: deals predating offers[] get their opening offer written on
@@ -228,6 +316,20 @@ export const getDeal = catchAsync(async (req, res) => {
             : null,
     ]);
 
+    /**
+     * `parties` says who both sides are; `counterparty` says which of them is
+     * the other one, from the point of view of whoever is asking.
+     *
+     * Both, not one or the other. The workspace legitimately names both sides —
+     * a collaboration has two — while every place that says "with …" needs the
+     * side that is not the reader, and a screen that derives that itself is a
+     * screen that can derive it backwards. It is null for an admin, who is
+     * looking at someone else's collaboration and is not a party to it.
+     */
+    const viewerRole = deal.creator.toString() === req.auth.sub ? 'creator'
+        : deal.brand.toString() === req.auth.sub ? 'brand'
+            : null;
+
     ok(res, {
         ...deal.toObject(),
         parties: {
@@ -240,6 +342,9 @@ export const getDeal = catchAsync(async (req, res) => {
             brand: brand ?? null,
             creator: creator ?? null,
         },
+        counterparty: viewerRole
+            ? counterpartyView(deal, viewerRole, viewerRole === 'creator' ? brand : creator)
+            : null,
         campaignSummary: campaign ?? null,
     });
 });

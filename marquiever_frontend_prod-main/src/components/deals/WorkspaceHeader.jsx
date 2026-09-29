@@ -16,6 +16,17 @@ import { collaborationStatus } from './collaborationStatus';
  * creator with four live collaborations can tell them apart without opening
  * each one.
  *
+ * ── Which one is "the other one" ───────────────────────────────────────────
+ *
+ * Both sides are listed, because a collaboration has two and the workspace is
+ * where you check the terms of one. But the heading says who it is *with*, and
+ * that is read from `deal.counterparty` — which the server resolves from who
+ * asked, not from anything decided here. The reader's own card is marked
+ * "You", and the counterparty is drawn first, so a creator cannot read their
+ * own name as the party they are working with. That was the actual bug: with
+ * two equally-weighted cards and a brand-authored title, the creator's own
+ * name was the most prominent name on their own collaboration.
+ *
  * ── The status is stated twice, deliberately ───────────────────────────────
  *
  * Once as a badge, once as a sentence in the stepper. The badge is for
@@ -55,7 +66,7 @@ function Party({ label, name, sub, avatar, verified, to }) {
       )}
       <span className="min-w-0">
         <span className="block text-[11px] uppercase tracking-wide text-muted">{label}</span>
-        <span className="block text-sm font-semibold text-ink truncate inline-flex items-center gap-1">
+        <span className=" text-sm font-semibold text-ink truncate inline-flex items-center gap-1">
           {name}
           {verified && <Verified className="w-3.5 h-3.5 text-brand-600 shrink-0" />}
         </span>
@@ -78,6 +89,12 @@ export default function WorkspaceHeader({
   const brand = deal.parties?.brand ?? null;
   const creator = deal.parties?.creator ?? null;
   const campaign = deal.campaignSummary ?? null;
+  /*
+    Server-resolved. `role` is only used to decide which card is marked "You"
+    and which profile may be linked — never to pick the counterparty, which is
+    the decision this component used to get to make and therefore to get wrong.
+  */
+  const counterparty = deal.counterparty ?? null;
 
   const locked = Boolean(deal.agreedTerms?.lockedAt);
 
@@ -120,7 +137,22 @@ export default function WorkspaceHeader({
           ) : (
             <span className="text-xs text-muted">Direct collaboration</span>
           )}
-          <h1 className="font-display font-extrabold text-xl text-ink mt-0.5">{deal.title}</h1>
+          {/*
+            Who it is with, above the brand-authored title. `counterparty` is
+            the server's answer to "which of these two is not you", so this
+            line cannot invert when the same component renders for the other
+            side.
+          */}
+          <h1 className="font-display font-extrabold text-xl text-ink mt-0.5">
+            {counterparty?.name
+              ? `Collaboration with ${counterparty.name}`
+              : counterparty
+                ? `Collaboration with a closed ${counterparty.role} account`
+                : deal.title}
+          </h1>
+          {counterparty && (
+            <p className="text-sm text-ink-soft mt-0.5 truncate">{deal.title}</p>
+          )}
           <p className="text-muted text-sm mt-1 flex items-center gap-1.5 flex-wrap">
             {deal.contentTypes?.join(', ') || 'Collaboration'}
             <span className="text-line">·</span>
@@ -138,33 +170,49 @@ export default function WorkspaceHeader({
         </div>
       </div>
 
-      {/* ── the two parties ──────────────────────────────────────────── */}
+      {/* ── the two parties, the other one first ─────────────────────── */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-4 pt-4 border-t border-line">
         {/*
           Policy 13.2 — only a verification the platform actually performed is
           shown as one. `verifications` is a set of booleans, and the business
           check is the one that means the company was verified; `email` and
           `social` are self-service and must not earn this badge.
+
+          The order is by who is reading, not fixed: the party you are working
+          with reads first, and your own row says "You" so the two can never be
+          confused for each other.
         */}
-        <Party
-          label="Brand"
-          name={brand?.companyName ?? 'Brand account unavailable'}
-          sub={[brand?.industry, brand?.location].filter(Boolean).join(' · ') || null}
-          avatar={brand?.logo}
-          verified={Boolean(brand?.verifications?.business)}
-        />
-        <Party
-          label="Creator"
-          name={creator?.displayName ?? 'Creator account unavailable'}
-        sub={
-  creator?.headline ||
-  (creator?.location
-    ? [creator.location.city, creator.location.country].filter(Boolean).join(', ')
-    : null)
-}
-          avatar={creator?.avatarUrl}
-          to={creatorLink}
-        />
+        {(role === 'creator'
+          ? [
+            { key: 'brand', label: 'Brand' },
+            { key: 'creator', label: 'Creator (you)' },
+          ]
+          : [
+            { key: 'creator', label: 'Creator' },
+            { key: 'brand', label: 'Brand (you)' },
+          ]
+        ).map(({ key, label }) => (key === 'brand' ? (
+          <Party
+            key="brand"
+            label={label}
+            name={brand?.companyName ?? 'Brand account unavailable'}
+            sub={[brand?.industry, brand?.location].filter(Boolean).join(' · ') || null}
+            avatar={brand?.logo}
+            verified={Boolean(brand?.verifications?.business)}
+          />
+        ) : (
+          <Party
+            key="creator"
+            label={label}
+            name={creator?.displayName ?? 'Creator account unavailable'}
+            sub={creator?.headline
+              || (creator?.location
+                ? [creator.location.city, creator.location.country].filter(Boolean).join(', ')
+                : null)}
+            avatar={creator?.avatarUrl}
+            to={creatorLink}
+          />
+        )))}
       </div>
 
       {/* ── where it is, and whose move ──────────────────────────────── */}

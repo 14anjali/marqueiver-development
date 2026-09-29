@@ -302,10 +302,13 @@ export const walletsOverview = catchAsync(async (_req, res) => {
 /* ─────────────────────── campaign review queue ────────────────────────────── */
 
 /**
- * Campaigns waiting on Marqueiver, oldest submission first.
+ * Campaigns still sitting in the old approval queue, oldest submission first.
  *
- * Oldest-first rather than newest-first because this is a queue a brand is
- * waiting in, and newest-first quietly starves whatever is at the bottom.
+ * Brands publish their own campaigns now, so nothing new arrives here. What is
+ * here are the campaigns that were waiting when that requirement was removed:
+ * their brands can publish them themselves, and an admin can still decide them
+ * from this queue. Oldest-first rather than newest-first because this is a
+ * queue a brand is waiting in, and newest-first quietly starves the bottom.
  */
 export const listCampaignReviewQueue = catchAsync(async (req, res) => {
     const status = req.query.status ?? 'pending_review';
@@ -336,12 +339,17 @@ export const decideCampaignSchema = z.object({
 }).strict();
 
 /**
- * Approve or reject a campaign.
+ * Approve or reject a campaign that is still in the legacy review state.
  *
- * Approval is the only route to `open` — the brand-facing PATCH deliberately
- * cannot set it. A rejection must carry a reason: "rejected" with no
- * explanation gives the brand nothing to act on and generates a support ticket
- * instead of a corrected campaign.
+ * Kept working rather than removed: campaigns submitted before publication
+ * became the brand's own act are still in `pending_review`, and an admin
+ * clearing that backlog is the same decision it always was. It refuses
+ * anything that is not `pending_review`, so it cannot reach into a campaign a
+ * brand published itself.
+ *
+ * A rejection must carry a reason: "rejected" with no explanation gives the
+ * brand nothing to act on and generates a support ticket instead of a
+ * corrected campaign.
  */
 export const decideCampaign = catchAsync(async (req, res) => {
     const { decision, reason, internalNote } = req.body;

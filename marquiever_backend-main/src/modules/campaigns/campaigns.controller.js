@@ -81,7 +81,7 @@ export const createCampaignSchema = briefSchema.extend({
     location: coreFields.location.optional(),
     tags: coreFields.tags.optional(),
     deadline: coreFields.deadline.optional(),
-    /** false keeps it as a draft; anything else submits it for review. */
+    /** false keeps it as a draft; anything else publishes it. */
     submit: z.boolean().optional(),
 });
 
@@ -153,28 +153,27 @@ export const createCampaign = catchAsync(async (req, res) => {
     const b = req.body;
 
     /**
-     * A new campaign is not live.
+     * `draft` while the brand is still writing it, `open` when they publish.
      *
-     * `draft` when the brand is still working on it, `pending_review` when they
-     * are submitting it now. Neither is discoverable by creators — the campaign
-     * becomes visible only when a reviewer approves it. The wizard's "Publish"
-     * is this submission: Marqueiver's review stands between a finished brief
-     * and a live one, and the wizard says so rather than implying instant
-     * publication.
+     * There is no approval step between the two. What stands between a brief
+     * and a live campaign is `assertPublishable` — the brief has to carry the
+     * deliverables, the fee and the dates a creator needs in order to apply —
+     * and that is a property of the campaign, checked here, not a person in a
+     * queue. The wizard saves a draft on every keystroke and sends
+     * `submit: true` only from its Publish button.
      */
-    const submitting = b.submit === true;
+    const publishing = b.submit === true;
 
     const campaign = new Campaign({ brand: req.auth.sub, location: 'India' });
     applyBrief(campaign, b);
     assertDraftIsCoherent(campaign);
 
-    if (submitting) {
+    if (publishing) {
         assertPublishable(campaign);
-        campaign.status = 'pending_review';
-        campaign.review = { submittedAt: new Date(), submissionCount: 1 };
+        campaign.status = 'open';
+        campaign.publishedAt = new Date();
     } else {
         campaign.status = 'draft';
-        campaign.review = { submissionCount: 0 };
     }
 
     await campaign.save();
@@ -231,50 +230,59 @@ export const getClosureReadiness = catchAsync(async (req, res) => {
 });
 
 /**
- * Submit a draft or a rejected campaign for review.
+ * Publish the brand's own campaign.
  *
- * Separate from `updateCampaign` so that saving an edit and asking for review
- * are distinct acts — a brand fixing a rejection reason over several sittings
- * should not re-enter the queue on every keystroke, and each entry increments
- * `submissionCount`, which is what a reviewer uses to spot a campaign being
- * pushed through repeatedly.
+ * Separate from `updateCampaign` so that saving an edit and going live are
+ * distinct acts: the wizard autosaves every few seconds, and a campaign must
+ * not become visible to creators as a side effect of typing. It is also why
+ * `updateCampaignSchema` still refuses `status: 'open'` — publication runs
+ * through this handler, which is where the readiness gate is, and a PATCH that
+ * could set `open` would be a second way live that skips the gate.
+ *
+ * `CAMPAIGN_EDITABLE_STATUSES` is the set this accepts, which deliberately
+ * includes the two legacy review states: campaigns left in the old approval
+ * queue, or turned down by it, are the brand's to publish now rather than
+ * documents waiting on a decision nobody is going to make.
  */
-export const submitCampaignForReview = catchAsync(async (req, res) => {
+export const publishCampaign = catchAsync(async (req, res) => {
     const campaign = await Campaign.findById(req.params.id);
     if (!campaign) throw ApiError.notFound('Campaign not found');
     if (campaign.brand.toString() !== req.auth.sub) throw ApiError.forbidden();
 
-    if (!['draft', 'rejected'].includes(campaign.status)) {
+    if (!CAMPAIGN_EDITABLE_STATUSES.includes(campaign.status)) {
         throw ApiError.unprocessable(
-            campaign.status === 'pending_review'
-                ? 'This campaign is already waiting for review.'
-                : `A ${campaign.status} campaign cannot be submitted for review.`,
+            campaign.status === 'open'
+                ? 'This campaign is already live.'
+                : `A ${campaign.status} campaign cannot be published.`,
         );
     }
 
     /**
      * The publish gate.
      *
-     * A campaign a creator cannot act on must not reach the review queue: no
-     * deliverables, no fee, no deadline means a reviewer rejecting it and a
-     * brand waiting a day to find out what the wizard could have told them
-     * immediately. The wizard shows the same list — it reads
-     * `GET /:id/readiness`, which calls the same function — so this is the
-     * backstop rather than the first time the brand hears about it.
+     * A campaign a creator cannot act on must not reach them: no deliverables,
+     * no fee, no deadline means applications against terms that do not exist.
+     * The wizard shows the same list — it reads `GET /:id/readiness`, which
+     * calls the same function — so this is the backstop rather than the first
+     * time the brand hears about it.
      */
     assertPublishable(campaign);
 
-    campaign.status = 'pending_review';
-    campaign.review = {
-        ...(campaign.review?.toObject?.() ?? campaign.review ?? {}),
-        submittedAt: new Date(),
-        submissionCount: (campaign.review?.submissionCount ?? 0) + 1,
-        // The previous decision is cleared so a stale rejection reason is never
-        // shown next to a campaign that is now waiting.
-        decidedAt: undefined,
-        decidedBy: undefined,
-        reason: undefined,
-    };
+    campaign.status = 'open';
+    // Only on the first publish: a campaign closed and reopened keeps the date
+    // creators originally saw it.
+    if (!campaign.publishedAt) campaign.publishedAt = new Date();
+
+    /**
+     * A stale rejection reason is cleared as the campaign goes live.
+     *
+     * Only relevant to the legacy states above, and only the brand-facing
+     * fields: `decidedAt`/`decidedBy` are the record that a decision was once
+     * made, which stays true, while `reason` is a message to the brand about a
+     * campaign that no longer needs changing.
+     */
+    if (campaign.review?.reason) campaign.review.reason = undefined;
+
     await campaign.save();
 
     ok(res, campaign);
@@ -463,10 +471,10 @@ export const getCampaign = catchAsync(async (req, res) => {
  * status to anything else.
  *
  * `status` used to be `z.enum(['open','closed'])` and was applied with a blind
- * `Object.assign`, so a brand could PATCH `{ status: 'open' }` and publish its
- * own campaign without review — which would make the entire approval queue
- * decorative. Publication is a decision only a reviewer can make, so `open` is
- * not offered here at all.
+ * `Object.assign`, so a brand could PATCH `{ status: 'open' }` and take a
+ * campaign live in the same request that changed its terms — with no
+ * readiness check anywhere on that path. Publishing is its own act, with its
+ * own gate, in `publishCampaign`; `open` is not offered here at all.
  */
 export const updateCampaignSchema = briefSchema.extend({
     title: coreFields.title.optional(),

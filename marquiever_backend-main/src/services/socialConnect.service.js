@@ -1,6 +1,7 @@
 import { ApiError } from '../utils/apiError.js';
 import {
-    InstagramAccount, FacebookPage, YouTubeChannel, CreatorProfile, BrandProfile,
+    InstagramAccount, InstagramMedia, FacebookPage, YouTubeChannel,
+    SocialSnapshot, CreatorProfile, BrandProfile, User,
 } from '../models/index.js';
 import { ELIGIBLE_INSTAGRAM_ACCOUNT_TYPES } from '../models/InstagramAccount.js';
 
@@ -232,4 +233,85 @@ export async function pullSocialEntry(userId, platform) {
         CreatorProfile.findOneAndUpdate({ user: userId }, update),
         BrandProfile.findOneAndUpdate({ user: userId }, update),
     ]);
+}
+
+/**
+ * Disconnect every social account this user holds, on every platform.
+ *
+ * ── Why this exists ─────────────────────────────────────────────────────────
+ *
+ * Account deletion cleared the User and the mirrored `socialAccounts` on the
+ * profile, and left `InstagramAccount`, `FacebookPage` and `YouTubeChannel`
+ * exactly where they were. Those are the rows `assertNotLinkedElsewhere` reads,
+ * and its query is `{ [idField]: id, user: { $ne: userId } }` — it asks whether
+ * *somebody else* holds the account and never asks whether that somebody still
+ * exists. So a deleted creator's Instagram stayed claimed forever, and the next
+ * person to try it — including the same human returning with a new Marqueiver
+ * account — was told it belonged to someone else. Nothing in the product could
+ * release it: the disconnect endpoints all require a session as that user, and
+ * that user can no longer sign in.
+ *
+ * Rows are deleted rather than detached. A row with `user: null` would still be
+ * found by the provider-id lookup, so nulling the owner would swap a
+ * wrong-owner block for an ownerless one; and the row's only remaining content
+ * would be a dead access token. Deleting is both the unblock and the token
+ * disposal, and it is what the three disconnect endpoints already do — this is
+ * their union, not a new deletion path.
+ *
+ * ── What this does not touch ────────────────────────────────────────────────
+ *
+ * Nothing on Instagram, Facebook or YouTube. Marqueiver's copy of the
+ * connection is removed; the person's actual social account, its posts and its
+ * followers are untouched, and Meta is told separately through the deauthorize
+ * callback it already owns.
+ *
+ * Financial and consent records are not social connections and are not in
+ * scope here — Policy 24 requires those to survive, which is why account
+ * deletion anonymises rather than erases.
+ *
+ * Safe to call more than once: every operation is a delete-by-filter, so a
+ * second run removes nothing and throws nothing.
+ *
+ * @param {string} userId
+ * @returns {Promise<{instagram:number, facebook:number, youtube:number, media:number, snapshots:number}>}
+ */
+export async function disconnectAllSocials(userId) {
+    /*
+      The account rows first: these are the ones holding provider ids and
+      tokens, and the ones that block the next person.
+    */
+    const [instagram, facebook, youtube, media, snapshots] = await Promise.all([
+        InstagramAccount.deleteMany({ user: userId }),
+        FacebookPage.deleteMany({ user: userId }),
+        YouTubeChannel.deleteMany({ user: userId }),
+        // Cached content and history belonging to those connections. They carry
+        // no provider id that blocks anybody, but they are this person's data
+        // and there is nothing left to read them.
+        InstagramMedia.deleteMany({ user: userId }),
+        SocialSnapshot.deleteMany({ user: userId }),
+    ]);
+
+    /*
+      The mirrors, so a profile cannot advertise an audience for a connection
+      that no longer exists. `pullSocialEntry` writes to whichever profile the
+      user has, and account deletion also unsets the array wholesale — doing
+      both is harmless and keeps this function correct when called on its own.
+    */
+    await Promise.all([
+        pullSocialEntry(userId, 'instagram'),
+        pullSocialEntry(userId, 'facebook'),
+        pullSocialEntry(userId, 'youtube'),
+    ]);
+
+    await User.findByIdAndUpdate(userId, {
+        $set: { connectedAccounts: [] },
+    });
+
+    return {
+        instagram: instagram.deletedCount ?? 0,
+        facebook: facebook.deletedCount ?? 0,
+        youtube: youtube.deletedCount ?? 0,
+        media: media.deletedCount ?? 0,
+        snapshots: snapshots.deletedCount ?? 0,
+    };
 }

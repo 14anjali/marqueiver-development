@@ -156,7 +156,7 @@ export default function CampaignAnalytics({ analytics, profile }) {
         <EarningsTrend months={analytics?.earningsByMonth} />
       </Earnings>
 
-      <OverallPerformance deals={all} profile={profile} />
+      <OverallPerformance deals={all} />
     </div>
   );
 }
@@ -570,7 +570,7 @@ function EarningsTrend({ months }) {
  * timeframe — a reputation is not a thirty-day number, and a creator with one
  * quiet month should not appear to have lost their record.
  */
-function OverallPerformance({ deals, profile }) {
+function OverallPerformance({ deals }) {
   const completion = completionRate(deals);
   const onTime = onTimeRate(deals);
   const approval = approvalRate(deals);
@@ -589,12 +589,19 @@ function OverallPerformance({ deals, profile }) {
     { label: 'Average campaign value', value: avg, kind: 'money',
       note: 'Across completed collaborations' },
     /*
-      Marqueiver's own score, kept from the page this replaced. It is a
-      platform figure rather than a campaign one, but it belongs with the
-      credibility signals rather than nowhere.
+      ── Why there is no "Creator score" row ───────────────────────────────
+
+      There was one, carried over from the page this replaced, printing
+      `profile.creatorScore` out of 100. Nothing in this codebase computes that
+      field. `CreatorProfile` declares it with `default: 0`, no service ever
+      writes it, and the only assignment anywhere is `utils/seed.js`, which
+      sets `90 + (i % 10)` on demo creators. So on a real account the row read
+      "0/100", and on a seeded one it read a number somebody invented.
+
+      A scoring rule is a product decision Policy V2 does not define, so the
+      row is gone rather than given a formula here. The five rates above are
+      all derived from real collaboration records.
     */
-    { label: 'Creator score', value: typeof profile?.creatorScore === 'number' ? profile.creatorScore : null,
-      kind: 'score', note: 'Marqueiver’s own profile score, out of 100' },
   ];
 
   return (
@@ -608,9 +615,6 @@ function OverallPerformance({ deals, profile }) {
                 <span className="text-muted text-base font-medium">Not yet measurable</span>
               ) : r.kind === 'money' ? (
                 <Money amount={Math.round(r.value)} />
-              ) : r.kind === 'score' ? (
-                <><CountUp value={Math.round(r.value)} format={(n) => String(n)} />
-                  <span className="text-muted text-base font-medium">/100</span></>
               ) : (
                 <><CountUp value={Math.round(r.value)} format={(n) => String(n)} />%</>
               )}

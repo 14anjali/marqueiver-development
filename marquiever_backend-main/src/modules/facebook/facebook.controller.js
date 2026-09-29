@@ -681,7 +681,7 @@ export const getFacebookInsights = catchAsync(async (req, res) => {
   const conn = await FacebookPage
     .findOne({ user: req.auth.sub, ...(pageId ? { facebookPageId: pageId } : {}) })
     .sort({ isPrimary: -1, status: 1, createdAt: 1 })
-    .select('insights recentPosts lastSyncedAt followersCount likesCount name username status facebookPageId')
+    .select('insights recentPosts lastSyncedAt followersCount likesCount name username status facebookPageId profilePicture coverPhoto about description category website tasks')
     .lean();
 
   if (!conn) throw ApiError.notFound('No Facebook account connected');
@@ -692,7 +692,28 @@ export const getFacebookInsights = catchAsync(async (req, res) => {
   }
 
   ok(res, {
-    page: { id: conn.facebookPageId, name: conn.name, username: conn.username },
+    /*
+      The Page, not just its id.
+
+      All of this was already synced and stored — picture, cover, about,
+      category, website — and none of it was returned, so the section could
+      name a Page and show nothing that made it recognisable. `canModerate` is
+      derived from the Page role Facebook itself reports, so the comment
+      actions can be hidden for a role that cannot use them rather than
+      offered and then refused.
+    */
+    page: {
+      id: conn.facebookPageId,
+      name: conn.name,
+      username: conn.username,
+      picture: conn.profilePicture ?? null,
+      cover: conn.coverPhoto ?? null,
+      about: conn.about ?? null,
+      description: conn.description ?? null,
+      category: conn.category ?? null,
+      website: conn.website ?? null,
+      canModerate: Boolean(conn.tasks?.includes('MODERATE') || conn.tasks?.includes('MANAGE')),
+    },
     followers: conn.followersCount ?? null,
     likes: conn.likesCount ?? null,
     // { available, value } per metric — an unavailable metric is never a zero.

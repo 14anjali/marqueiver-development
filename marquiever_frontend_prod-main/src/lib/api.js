@@ -609,13 +609,18 @@ export const api = {
   },
 
   /**
-   * Put a draft or rejected campaign back into the review queue.
+   * Take the brand's own draft live.
    *
-   * Separate from `updateCampaign` because saving an edit and asking to be
-   * reviewed are different acts — a brand reworking a rejection over several
-   * sittings should not re-enter the queue on every save.
+   * Separate from `updateCampaign` because saving an edit and going live are
+   * different acts: the wizard autosaves every few seconds, and a campaign
+   * must not reach creators as a side effect of typing. The server refuses
+   * anything the readiness checklist still flags, and answers with that
+   * checklist rather than a bare "no".
+   *
+   * The path is `/submit` because that is the route the API has always
+   * exposed; only what happens at the end of it changed.
    */
-  submitCampaignForReview: (id) => req(`/api/campaigns/${id}/submit`, { method: 'POST' }),
+  publishCampaign: (id) => req(`/api/campaigns/${id}/submit`, { method: 'POST' }),
 
   /* ── Policy 5.5 option B — paid extra revisions ────────────────────────
    * Once the included rounds are used, more revisions are new scope. The

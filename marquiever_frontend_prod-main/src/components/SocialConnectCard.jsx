@@ -35,6 +35,20 @@ import { Spinner, useToast } from '../lib/ui-state';
  *                     Connect or Sync beside a list of individually managed
  *                     Pages would be ambiguous about what it acts on.
  */
+/**
+ * Whichever field this platform calls its profile picture.
+ *
+ * Instagram stores `profilePicture`, a Facebook Page the same, and YouTube
+ * keeps Google's whole `thumbnails` object because the sizes present vary by
+ * channel. One helper rather than three, because the card is shared.
+ */
+const avatarOf = (d) => d?.profilePicture
+  ?? d?.picture
+  ?? d?.thumbnails?.high?.url
+  ?? d?.thumbnails?.medium?.url
+  ?? d?.thumbnails?.default?.url
+  ?? null;
+
 export default function SocialConnectCard({
   platform, label, fetchProfile, getAuthUrl, sync, disconnect, renderConnected, successParam, onChange,
   bare = false, disconnectOnly = false,
@@ -157,7 +171,29 @@ export default function SocialConnectCard({
         <div>
           <div className="flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-4">
             <div className="flex items-center gap-4 flex-1 min-w-0">
-              <Platform name={platform} className="w-12 h-12 shrink-0" />
+              {/*
+                The account's real picture, with the platform mark behind it.
+
+                Every platform returns one and the sync has always stored it;
+                nothing showed it, so a creator checking whether the right
+                account was connected saw a generic logo. The mark stays as
+                the layer underneath rather than as an error fallback, because
+                Meta's image URLs expire routinely — when one does, the card
+                shows the platform instead of a broken image.
+              */}
+              <span className="w-12 h-12 shrink-0 rounded-full grid place-items-center relative
+                               overflow-hidden bg-bg border border-line">
+                <Platform name={platform} className="w-7 h-7" />
+                {avatarOf(data) && (
+                  <img
+                    src={avatarOf(data)}
+                    alt=""
+                    loading="lazy"
+                    className="absolute inset-0 w-full h-full object-cover"
+                    onError={(e) => { e.currentTarget.style.display = 'none'; }}
+                  />
+                )}
+              </span>
               <div className="flex-1 min-w-0">{renderConnected(data)}</div>
             </div>
             <span className="pill-done capitalize shrink-0 w-fit">

@@ -421,13 +421,24 @@ export const listInstagramMedia = catchAsync(async (req, res) => {
  */
 export const getInstagramInsights = catchAsync(async (req, res) => {
   const account = await InstagramAccount.findOne({ user: req.auth.sub })
-    .select('insights lastSyncedAt followers following mediaCount username accountType').lean();
+    .select('insights lastSyncedAt followers following mediaCount username accountType profilePicture bio').lean();
 
   if (!account) throw ApiError.notFound('No Instagram account connected');
 
   ok(res, {
     username: account.username,
+    /*
+      Identity, alongside the numbers.
+
+      These were fetched on every sync and stored on the account, and no
+      endpoint returned them — so the analytics header had a follower count and
+      no idea whose it was. `accountType` stays too: it gates eligibility
+      server-side, and it is the honest label for what kind of account the
+      figures below belong to.
+    */
     accountType: account.accountType,
+    profilePicture: account.profilePicture ?? null,
+    bio: account.bio ?? null,
     followers: account.followers ?? null,
     following: account.following ?? null,
     mediaCount: account.mediaCount ?? null,

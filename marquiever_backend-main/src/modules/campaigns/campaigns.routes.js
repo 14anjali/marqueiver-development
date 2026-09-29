@@ -17,9 +17,10 @@ router.get('/:id/readiness', c.getPublishReadiness);
 /** The other end of the same question: can this campaign close yet? */
 router.get('/:id/closure', c.getClosureReadiness);
 router.patch('/:id', validate(c.updateCampaignSchema), c.updateCampaign);
-// Draft/rejected → back into the review queue. Distinct from PATCH so that
-// saving an edit does not re-enter the queue on every keystroke.
-router.post('/:id/submit', c.submitCampaignForReview);
+// Draft → live. Distinct from PATCH so that the wizard's autosave cannot
+// publish a campaign as a side effect of typing, and so the readiness gate has
+// exactly one place to stand.
+router.post('/:id/submit', c.publishCampaign);
 // The application itself is validated here; the checks that need the campaign
 // (required questions, choice options, whether a price may be proposed) run in
 // the handler, which is the only place that holds it.

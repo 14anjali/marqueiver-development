@@ -67,8 +67,24 @@ export const REQUIRED_SCOPES = [
     // grant the other — a distinction that surfaces as an empty analytics page
     // rather than an error if it is missed.
     'read_insights',
-    'pages_manage_posts',
-    'pages_manage_engagement',
+    /*
+      `pages_manage_posts` is deliberately absent.
+
+      It authorises publishing and deleting Page posts, and Marqueiver has no
+      publishing surface — the endpoints exist server-side but nothing in the
+      product reaches them. Meta requires a demonstrable in-product use for
+      every permission requested, and a permission that cannot be demonstrated
+      is a rejected submission rather than a harmless extra.
+
+      `pages_manage_engagement` has gone the same way, and for the same
+      reason. It authorises replying to, hiding and deleting comments as the
+      Page. The server implements all three and the Facebook analytics section
+      briefly surfaced them, but that section was removed — so there is again
+      no place in the product where a creator can use the permission, and a
+      permission Meta cannot see used is a rejected submission.
+
+      Both are one line to restore, alongside the screen that uses them.
+    */
 ];
 
 /** Generate a random OAuth state nonce. */

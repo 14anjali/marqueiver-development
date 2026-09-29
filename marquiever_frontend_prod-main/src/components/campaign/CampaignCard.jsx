@@ -42,7 +42,29 @@ function deadlineLabel(iso, now = Date.now()) {
   return { text: `Apply by ${dateOf(iso)}`, tone: 'muted' };
 }
 
-export default function CampaignCard({ campaign: c, showStatus = false }) {
+/**
+ * `note` is one extra chip the caller may add to the chip row.
+ *
+ * Added for the creator dashboard, which shows these cards and wants to mark
+ * the campaigns that fall in a category the creator listed. It is a caller-
+ * supplied string rather than a computed badge on purpose: this card must not
+ * grow an opinion about fit, because nothing in this product ranks campaigns
+ * against creators and a badge here would read as a ranking.
+ */
+/**
+ * `compact` drops the 16:9 cover image and tightens the spacing.
+ *
+ * The browse grid is a place to look at campaigns, so the image earns its
+ * space there. A dashboard panel is a place to notice them on the way past,
+ * and at full height four of these cards were taller than everything else on
+ * the screen put together — the cover is a third of each card and, for a
+ * campaign with no imagery, a third of each card is an empty gradient.
+ *
+ * A density variant rather than a second component: the budget, the deadline
+ * wording and the applied state are all decided in one place, and a private
+ * copy of those rules for the dashboard is what would eventually disagree.
+ */
+export default function CampaignCard({ campaign: c, showStatus = false, note, compact = false }) {
   const reduced = usePrefersReducedMotion();
 
   const brand = c.brandSummary;
@@ -63,26 +85,32 @@ export default function CampaignCard({ campaign: c, showStatus = false }) {
       className="card overflow-hidden flex flex-col hover:border-brand-200 transition-colors"
     >
       {/* ── image ── */}
-      <Link
-        to={`/campaigns/${c._id}`}
-        className="block aspect-[16/9] bg-gradient-to-br from-brand-50 to-pink-50 relative focusable"
-        aria-label={`Open ${c.title}`}
-      >
-        {image ? (
-          <img src={image} alt="" className="w-full h-full object-cover" />
-        ) : (
-          <span className="absolute inset-0 grid place-items-center text-brand-300">
-            <ImageIcon className="w-8 h-8" />
-          </span>
-        )}
-        {showStatus && c.status && (
-          <span className="absolute top-2.5 right-2.5">
-            <StatusPill status={c.status} />
-          </span>
-        )}
-      </Link>
+      {!compact && (
+        <Link
+          to={`/campaigns/${c._id}`}
+          className="block aspect-[16/9] bg-gradient-to-br from-brand-50 to-pink-50 relative focusable"
+          aria-label={`Open ${c.title}`}
+        >
+          {image ? (
+            <img src={image} alt="" className="w-full h-full object-cover" />
+          ) : (
+            <span className="absolute inset-0 grid place-items-center text-brand-300">
+              <ImageIcon className="w-8 h-8" />
+            </span>
+          )}
+          {showStatus && c.status && (
+            <span className="absolute top-2.5 right-2.5">
+              <StatusPill status={c.status} />
+            </span>
+          )}
+        </Link>
+      )}
 
-      <div className="p-4 flex-1 flex flex-col">
+      <div className={`${compact ? 'p-3.5' : 'p-4'} flex-1 flex flex-col`}>
+        {/* Compact loses the image, so the status has to live in the body. */}
+        {compact && showStatus && c.status && (
+          <span className="mb-2"><StatusPill status={c.status} /></span>
+        )}
         {/* ── who is asking ── */}
         {brand && (
           <div className="flex items-center gap-2 mb-2.5 min-w-0">
@@ -102,20 +130,23 @@ export default function CampaignCard({ campaign: c, showStatus = false }) {
           </div>
         )}
 
-        <h2 className="font-semibold text-ink leading-snug">
+        <h2 className={`font-semibold text-ink leading-snug ${compact ? 'text-[14px]' : ''}`}>
           <Link to={`/campaigns/${c._id}`} className="hover:text-brand-700 transition-colors focusable">
             {c.title}
           </Link>
         </h2>
 
         {/* ── category and platforms ── */}
-        <div className="flex flex-wrap gap-1.5 mt-2.5">
+        <div className={`flex flex-wrap gap-1.5 ${compact ? 'mt-2' : 'mt-2.5'}`}>
+          {note && <span className="chip !bg-brand-50 !text-brand-700 !border-brand-200">{note}</span>}
           {c.category && <span className="chip">{c.category}</span>}
           {(c.platforms ?? []).map((p) => (
             <span key={p} className="chip">{PLATFORM_LABEL[p] ?? p}</span>
           ))}
         </div>
 
+        {/* Kept in compact too: "2× Reel · 1× Story" is the line a creator
+            actually decides from, and it costs one row. */}
         {deliverables && (
           <p className="text-xs text-muted mt-2.5 leading-relaxed">
             {deliverables}{moreDeliverables > 0 ? ` +${moreDeliverables} more` : ''}
@@ -123,7 +154,7 @@ export default function CampaignCard({ campaign: c, showStatus = false }) {
         )}
 
         {/* ── money and place ── */}
-        <div className="flex items-end justify-between gap-2 mt-auto pt-3">
+        <div className={`flex items-end justify-between gap-2 mt-auto ${compact ? 'pt-2.5' : 'pt-3'}`}>
           <div className="min-w-0">
             <Money amount={c.budget} />
             <p className="text-[11px] text-muted mt-0.5">per creator</p>
@@ -150,7 +181,7 @@ export default function CampaignCard({ campaign: c, showStatus = false }) {
           and a one-click apply would produce exactly the empty application the
           form exists to prevent.
         */}
-        <div className="mt-3">
+        <div className={compact ? 'mt-2.5' : 'mt-3'}>
           {applied ? (
             <Link
               to={`/campaigns/${c._id}`}

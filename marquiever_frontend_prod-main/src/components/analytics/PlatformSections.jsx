@@ -1,7 +1,10 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Platform, ChevDown } from '../icons';
+import { Platform, ChevDown, Check, Plus } from '../icons';
+import { motion, AnimatePresence } from 'framer-motion';
 import { api } from '../../lib/api';
+import { useToast } from '../../lib/ui-state';
+import { usePrefersReducedMotion } from '../../lib/motion';
 import { byPriority, compact, fullNumber, metricLabel } from './social-metrics';
 import { themeFor, glowWash } from './platform-theme';
 import { SectionShell, CountUp, MultiMiniArea, ShareRing } from './visuals';
@@ -69,6 +72,20 @@ function TrendTile({ title, theme, values, latest, hint }) {
   );
 }
 
+/**
+ * A factual chip for the header — account type, Page category, website.
+ *
+ * Facts the platform reported, not badges. Nothing here is a claim Marqueiver
+ * makes about the account; each one is a field the API returned.
+ */
+function MetaChip({ children, href }) {
+  const cls = `inline-flex items-center gap-1 rounded-full border border-line bg-white/80
+               px-2.5 py-1 text-[11px] font-medium text-ink-soft max-w-full truncate`;
+  return href
+    ? <a href={href} target="_blank" rel="noreferrer" className={`${cls} focusable hover:border-brand-200`}>{children}</a>
+    : <span className={cls}>{children}</span>;
+}
+
 /** The rail every section ends with: how fresh the figures are. */
 function SyncedAt({ at }) {
   if (!at) return null;
@@ -102,6 +119,23 @@ function splitMetrics(metrics) {
 /** Meta's account and Page insights are 28-day totals. */
 const META_WINDOW = 'Last 28 days';
 
+/** `CREATOR` → `Creator`. Meta returns these upper-cased. */
+const titleCase = (s) => (typeof s === 'string' && s
+  ? s.charAt(0) + s.slice(1).toLowerCase().replace(/_/g, ' ')
+  : null);
+
+/**
+ * The channel's picture, at the largest size Google returned.
+ *
+ * `thumbnails` is stored exactly as the Data API's `snippet` gives it, so the
+ * sizes present vary by channel — falling through them is what makes this work
+ * for a channel that has only a default thumbnail.
+ */
+const ytThumb = (c) => c?.thumbnails?.high?.url
+  ?? c?.thumbnails?.medium?.url
+  ?? c?.thumbnails?.default?.url
+  ?? null;
+
 /* ──────────────────────────────── Instagram ─────────────────────────────── */
 
 export function InstagramSection({ data, history, media, share, range, onRangeChange }) {
@@ -115,6 +149,17 @@ export function InstagramSection({ data, history, media, share, range, onRangeCh
     <SectionShell
       theme={t}
       subtitle={data.username ? `@${data.username}` : 'Connected account'}
+      avatar={data.profilePicture}
+      blurb={data.bio}
+      meta={data.accountType ? [
+        /*
+          The account type is what makes the metrics below possible — Meta
+          serves account insights to Creator and Business accounts only — so
+          it belongs beside them rather than being kept purely as a
+          server-side eligibility gate.
+        */
+        <MetaChip key="type">{titleCase(data.accountType)} account</MetaChip>,
+      ] : null}
       counters={[
         { label: 'Followers', value: data.followers },
         { label: 'Following', value: data.following },
@@ -174,6 +219,150 @@ export function InstagramSection({ data, history, media, share, range, onRangeCh
   );
 }
 
+/* ──────────────────────────── the Page switcher ─────────────────────────── */
+
+/**
+ * Which Page you are looking at, and how to add another.
+ *
+ * ── Why it is a menu rather than a `<select>` ───────────────────────────────
+ *
+ * A native select can hold options and nothing else, and this needs to hold a
+ * Page's picture, its follower count and a separate "connect another Page"
+ * action at the bottom. It also needs to be obvious which Page the figures
+ * below belong to — a creator running three Pages reading the wrong Page's
+ * reach is the whole failure this control exists to prevent.
+ *
+ * ── Adding a Page does not disturb the ones already connected ───────────────
+ *
+ * "Connect another Page" sends the creator back through Facebook's own
+ * authorisation, which returns the full list of Pages they administer;
+ * choosing one adds it. Pages already connected stay connected and stay
+ * selected — nothing is replaced.
+ */
+function PageSwitcher({ pages, selectedId, onPageChange }) {
+  const reduced = usePrefersReducedMotion();
+  const [open, setOpen] = useState(false);
+  const [adding, setAdding] = useState(false);
+  const toast = useToast();
+  const boxRef = useRef(null);
+
+  const selected = pages.find((p) => p.facebookPageId === selectedId) ?? pages[0] ?? null;
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const away = (e) => { if (boxRef.current && !boxRef.current.contains(e.target)) setOpen(false); };
+    const esc = (e) => { if (e.key === 'Escape') setOpen(false); };
+    document.addEventListener('mousedown', away);
+    document.addEventListener('keydown', esc);
+    return () => {
+      document.removeEventListener('mousedown', away);
+      document.removeEventListener('keydown', esc);
+    };
+  }, [open]);
+
+  const addPage = async () => {
+    setAdding(true);
+    try {
+      const { data } = await api.facebookAuthUrl();
+      if (data?.authUrl) window.location.assign(data.authUrl);
+      else throw new Error('Facebook did not return an authorisation link.');
+    } catch (e) {
+      toast.push(e?.message ?? 'Could not start the Facebook connection.', 'error');
+      setAdding(false);
+    }
+  };
+
+  return (
+    <div className="relative" ref={boxRef}>
+      <button
+        onClick={() => setOpen(!open)}
+        aria-expanded={open}
+        aria-haspopup="listbox"
+        className="inline-flex items-center gap-2 rounded-full border border-line bg-white
+                   pl-2 pr-3 py-1.5 text-xs font-semibold text-ink focusable max-w-[15rem]
+                   transition-colors duration-200 hover:border-brand-200"
+      >
+        {selected?.profilePicture ? (
+          <img src={selected.profilePicture} alt="" className="w-5 h-5 rounded-full object-cover shrink-0"
+               onError={(e) => { e.currentTarget.style.display = 'none'; }} />
+        ) : (
+          <Platform name="facebook" className="w-4 h-4 shrink-0" />
+        )}
+        <span className="truncate">{selected?.name ?? 'Choose a Page'}</span>
+        <ChevDown className={`w-3.5 h-3.5 shrink-0 text-muted transition-transform ${open ? 'rotate-180' : ''}`} />
+      </button>
+
+      <AnimatePresence>
+        {open && (
+          <motion.div
+            role="listbox"
+            aria-label="Facebook Pages"
+            className="absolute right-0 z-30 mt-2 w-[19rem] max-w-[85vw] rounded-xl2 border border-line
+                       bg-white shadow-lifted overflow-hidden"
+            initial={reduced ? false : { opacity: 0, y: -6 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={reduced ? { opacity: 0 } : { opacity: 0, y: -6 }}
+            transition={reduced ? { duration: 0 } : { duration: 0.18, ease: [0.2, 0.7, 0.3, 1] }}
+          >
+            <ul className="max-h-64 overflow-y-auto">
+              {pages.map((p) => {
+                const on = p.facebookPageId === selected?.facebookPageId;
+                return (
+                  <li key={p.facebookPageId}>
+                    <button
+                      role="option"
+                      aria-selected={on}
+                      onClick={() => { onPageChange(p.facebookPageId); setOpen(false); }}
+                      className={`w-full text-left flex items-center gap-2.5 px-3 py-2.5 focusable
+                                  transition-colors ${on ? 'bg-lilac' : 'hover:bg-bg'}`}
+                    >
+                      {p.profilePicture ? (
+                        <img src={p.profilePicture} alt="" className="w-7 h-7 rounded-full object-cover shrink-0"
+                             onError={(e) => { e.currentTarget.style.display = 'none'; }} />
+                      ) : (
+                        <span className="w-7 h-7 rounded-full bg-bg border border-line grid place-items-center shrink-0">
+                          <Platform name="facebook" className="w-3.5 h-3.5" />
+                        </span>
+                      )}
+                      <span className="min-w-0 flex-1">
+                        <span className="block text-[13px] font-semibold text-ink truncate">
+                          {p.name}
+                          {p.isPrimary && <span className="pill-quiet ml-1.5 !py-0 !text-[10px]">Primary</span>}
+                        </span>
+                        <span className="block text-[11px] text-muted tnum">
+                          {fullNumber(p.followersCount)} followers
+                          {p.canModerate === false && ' · read-only'}
+                        </span>
+                      </span>
+                      {on && <Check className="w-4 h-4 text-brand-600 shrink-0" />}
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+
+            <div className="border-t border-line p-2">
+              <button
+                onClick={addPage}
+                disabled={adding}
+                className="w-full inline-flex items-center gap-2 rounded-lg px-2.5 py-2 text-[12.5px]
+                           font-semibold text-brand-700 focusable hover:bg-lilac transition-colors
+                           disabled:opacity-50"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                {adding ? 'Opening Facebook…' : 'Connect another Page'}
+              </button>
+              <p className="text-[10px] text-muted px-2.5 pb-0.5 leading-relaxed">
+                Pages you have already connected stay connected.
+              </p>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}
+
 /* ──────────────────────────────── Facebook ──────────────────────────────── */
 
 /**
@@ -214,28 +403,29 @@ export function FacebookSection({ data, history, share, range, onRangeChange, pa
   return (
     <SectionShell
       theme={t}
-      subtitle={data.page?.name ? `Selected Page — ${data.page.name}` : 'Connected Page'}
+      subtitle={[data.page?.name, data.page?.username && `@${data.page.username}`]
+        .filter(Boolean).join(' · ') || 'Connected Page'}
+      avatar={data.page?.picture}
+      cover={data.page?.cover}
+      blurb={data.page?.about || data.page?.description}
+      meta={[
+        data.page?.category && <MetaChip key="cat">{data.page.category}</MetaChip>,
+        data.page?.website && (
+          <MetaChip key="web" href={data.page.website}>
+            {String(data.page.website).replace(/^https?:\/\//, '').replace(/\/$/, '')}
+          </MetaChip>
+        ),
+      ].filter(Boolean)}
       counters={[
         { label: 'Page followers', value: data.followers },
         { label: 'Page likes', value: data.likes },
       ]}
-      actions={connected.length > 1 && (
-        <label className="relative inline-flex items-center">
-          <span className="sr-only">Select a Page</span>
-          <select
-            value={pageId ?? data.page?.id ?? ''}
-            onChange={(e) => onPageChange(e.target.value)}
-            className="appearance-none rounded-full border border-line bg-white pl-3 pr-8 py-2
-                       text-xs font-semibold text-ink focusable max-w-[14rem] truncate"
-          >
-            {connected.map((p) => (
-              <option key={p.facebookPageId} value={p.facebookPageId}>
-                {p.name}{p.isPrimary ? ' · primary' : ''}
-              </option>
-            ))}
-          </select>
-          <ChevDown className="w-3.5 h-3.5 absolute right-3 pointer-events-none text-muted" />
-        </label>
+      actions={(
+        <PageSwitcher
+          pages={connected}
+          selectedId={pageId ?? data.page?.id ?? null}
+          onPageChange={onPageChange}
+        />
       )}
     >
       {/* ── this Page ───────────────────────────────────────────────── */}
@@ -383,7 +573,9 @@ export function YouTubeSection({ data, history, share, range, onRangeChange }) {
   return (
     <SectionShell
       theme={t}
-      subtitle={data.title ?? 'Connected channel'}
+      subtitle={[data.title, data.customUrl].filter(Boolean).join(' · ') || 'Connected channel'}
+      avatar={ytThumb(data)}
+      blurb={data.description}
       counters={[
         { label: 'Subscribers', value: data.subscriberCount },
         { label: 'Videos', value: data.videoCount },

@@ -20,7 +20,8 @@ router.post('/reviews/:id/moderate', requireAdminLevel('support'), c.moderateRev
 router.post('/team/invite', requireAdminLevel(), validate(c.inviteAdminSchema), c.inviteAdmin);
 router.get('/team/pending', requireAdminLevel(), c.listPendingAdmins);
 router.post('/team/pending/:id/decide', requireAdminLevel(), validate(c.decideAdminApprovalSchema), c.decideAdminApproval);
-// Campaign approval — the only route to a published campaign.
+// The legacy campaign approval queue. Brands publish their own campaigns, so
+// nothing new arrives here; these clear the backlog that predates that change.
 router.get('/campaigns', c.listCampaignReviewQueue);
 router.post('/campaigns/:id/decide', requireAdminLevel('support'), validate(c.decideCampaignSchema), c.decideCampaign);
 /* ── Disputes ─────────────────────────────────────────────────────────────

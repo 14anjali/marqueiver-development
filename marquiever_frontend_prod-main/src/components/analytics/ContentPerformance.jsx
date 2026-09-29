@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Image as ImageIcon, Play, Heart, Send, Bookmark } from '../icons';
+import { Image as ImageIcon, Play, Heart, Send, Bookmark, Share } from '../icons';
 import { compact, fullNumber } from './social-metrics';
 
 /**
@@ -38,6 +38,16 @@ const reads = (item) => {
     comments: typeof item.commentsCount === 'number' ? item.commentsCount : v('comments'),
     shares: v('shares'),
     saves: v('saved') ?? v('saves'),
+    /*
+      `total_interactions` was fetched on every sync and rendered nowhere —
+      asked for, stored, never shown. It is the one figure that summarises a
+      post in a single number, so it belongs on the card.
+
+      `shares` was already read here; what was missing was the render. Adding
+      a second `shares:` key alongside it was a duplicate that a later edit
+      would have "fixed" by deleting whichever copy it found first.
+    */
+    interactions: v('total_interactions'),
   };
 };
 
@@ -165,6 +175,10 @@ function MediaCard({ item }) {
             {m.views !== null && <Stat value={m.views} title="Views" text="views" />}
             {m.reach !== null && <Stat value={m.reach} title="Reach" text="reach" />}
             {m.saves !== null && <Stat Icon={Bookmark} value={m.saves} title="Saves" />}
+            {m.shares !== null && <Stat Icon={Share} value={m.shares} title="Shares" />}
+            {m.interactions !== null && (
+              <Stat value={m.interactions} title="Total interactions" text="interactions" />
+            )}
           </div>
         </div>
       </a>

@@ -133,7 +133,15 @@ export async function fetchMyChannelProfile(accessToken) {
   const data = await youtubeRequest(
     'channels',
     {
-      part: 'snippet,statistics,brandingSettings,contentDetails',
+      /*
+        `brandingSettings` and `contentDetails` were requested and nothing ever
+        read them — `uploadsPlaylistId` in particular was returned, stored and
+        never used. Asking Google for data the product does not show is the
+        same problem as asking Meta for a permission it cannot demonstrate.
+        `snippet` still carries the title, description, customUrl and the
+        channel thumbnail the header needs.
+      */
+      part: 'snippet,statistics',
       mine: 'true',
     },
     accessToken,
@@ -154,7 +162,15 @@ export async function fetchChannelProfile(channelId, accessToken = null) {
   const data = await youtubeRequest(
     'channels',
     {
-      part: 'snippet,statistics,brandingSettings,contentDetails',
+      /*
+        `brandingSettings` and `contentDetails` were requested and nothing ever
+        read them — `uploadsPlaylistId` in particular was returned, stored and
+        never used. Asking Google for data the product does not show is the
+        same problem as asking Meta for a permission it cannot demonstrate.
+        `snippet` still carries the title, description, customUrl and the
+        channel thumbnail the header needs.
+      */
+      part: 'snippet,statistics',
       id: channelId,
     },
     accessToken,
@@ -199,17 +215,18 @@ function normalizeChannel(channel) {
       snippet.thumbnails?.default?.url ||
       null,
 
-    bannerImage:
-      channel.brandingSettings?.image?.bannerExternalUrl || null,
-
+    /*
+      `bannerImage` and `uploadsPlaylistId` are gone with the parts that fed
+      them. Both would now be permanently null, and a field that is always
+      null is worse than an absent one — it reads as "this channel has no
+      banner" rather than "we stopped asking". Re-add the part alongside the
+      field if either is ever rendered.
+    */
     country: snippet.country || null,
 
     subscribersCount: Number(statistics.subscriberCount || 0),
     videoCount: Number(statistics.videoCount || 0),
     viewsCount: Number(statistics.viewCount || 0),
-
-    uploadsPlaylistId:
-      channel.contentDetails?.relatedPlaylists?.uploads || null,
 
     url: `https://www.youtube.com/channel/${channel.id}`,
   };

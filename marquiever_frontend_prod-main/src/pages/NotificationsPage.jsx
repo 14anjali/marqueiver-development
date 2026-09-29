@@ -2,11 +2,14 @@ import { useState, useEffect, useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import AppPage from '../components/AppPage';
-import { Bell, Check, Handshake, Mail, Star, Wallet } from '../components/icons';
+import { Bell } from '../components/icons';
 import { Money, StatusPill } from '../components/feedback';
 import { api } from '../lib/api';
 import { useToast } from '../lib/ui-state';
 import { rise, withReducedMotion, usePrefersReducedMotion } from '../lib/motion';
+import {
+  notificationIcon, isMoneyNotification, notificationHref, timeAgo,
+} from '../lib/notification-view';
 
 /**
  * Deal updates, messages and reviews.
@@ -36,26 +39,13 @@ import { rise, withReducedMotion, usePrefersReducedMotion } from '../lib/motion'
  * still in the database and must not render worse than they did.
  */
 
-const ICON_FOR = (type) => {
-  if (type?.startsWith('deal.escrow') || type?.includes('payout')) return Wallet;
-  if (type?.startsWith('deal.additional_terms')) return Handshake;
-  if (type?.startsWith('deal.')) return Handshake;
-  if (type?.startsWith('campaign.')) return Check;
-  if (type === 'message') return Mail;
-  if (type === 'review') return Star;
-  return Bell;
-};
-
-const isMoney = (type) => Boolean(type && (type.includes('escrow') || type.includes('payout') || type.includes('payment')));
-
-function timeAgo(iso) {
-  const s = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000);
-  if (s < 60) return 'now';
-  if (s < 3600) return `${Math.floor(s / 60)}m`;
-  if (s < 86400) return `${Math.floor(s / 3600)}h`;
-  if (s < 604800) return `${Math.floor(s / 86400)}d`;
-  return new Date(iso).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
-}
+/*
+  The icon map, the money test, the relative timestamp and the link target moved
+  to `lib/notification-view.js` when the creator dashboard began showing the
+  newest few of these same records. Two copies of "which notifications are
+  money" is how one screen ends up tinting an escrow release ochre and the other
+  does not.
+*/
 
 export default function NotificationsPage() {
   const [items, setItems] = useState([]);
@@ -117,9 +107,9 @@ export default function NotificationsPage() {
     >
       <div className="card divide-y divide-line overflow-hidden">
         {items.map((n) => {
-          const Icon = ICON_FOR(n.type);
-          const money = isMoney(n.type);
-          const dealId = n.data?.dealId;
+          const Icon = notificationIcon(n.type);
+          const money = isMoneyNotification(n.type);
+          const href = notificationHref(n);
           const state = n.data?.state;
           const dealTitle = n.data?.title;
           // Only money notifications show a figure. The amount is on every deal
@@ -178,8 +168,8 @@ export default function NotificationsPage() {
 
           return (
             <motion.div key={n._id} variants={withReducedMotion(rise, reduced)}>
-              {dealId
-                ? <Link to={`/deals/${dealId}`} className={`${rowClass} focusable`}>{body}</Link>
+              {href
+                ? <Link to={href} className={`${rowClass} focusable`}>{body}</Link>
                 : <div className={rowClass}>{body}</div>}
             </motion.div>
           );

@@ -22,13 +22,16 @@ import CampaignBrief from '../CampaignBrief';
  * the publish gate calls. A second, local idea of "complete" would eventually
  * disagree with the one that actually decides, and the brand would be told they
  * are ready and then refused.
+ *
+ * That checklist is the whole gate: nothing waits on an approval after this,
+ * so the copy here promises exactly what happens — the campaign goes live.
  */
 export default function Review({ value, readiness, onJump }) {
   return (
     <div className="space-y-5">
       <SectionCard
         title="Ready to publish?"
-        description="Marqueiver reviews every campaign before creators can see it. This is what the reviewer will receive."
+        description="Publishing makes this campaign live straight away. This is what creators will see."
       >
         {!readiness ? (
           <div aria-busy="true" aria-label="Checking the campaign" className="space-y-2.5">
@@ -42,8 +45,8 @@ export default function Review({ value, readiness, onJump }) {
             <div>
               <p className="font-display font-bold text-ink">Everything required is filled in</p>
               <p className="text-sm text-ink-soft mt-1 leading-relaxed">
-                Publishing sends this to Marqueiver for review. You will be notified either way,
-                and a live campaign cannot be edited — so this is the moment to read it through.
+                Publishing puts this in front of creators immediately, and a live campaign cannot
+                be edited — so this is the moment to read it through.
               </p>
             </div>
           </div>
@@ -88,7 +91,7 @@ export default function Review({ value, readiness, onJump }) {
 
         <p className="text-xs text-muted mt-4 flex items-start gap-2 leading-relaxed">
           <Lock className="w-3.5 h-3.5 shrink-0 mt-0.5" />
-          Only you can see this until Marqueiver approves it. Your invoicing details, GSTIN and
+          Only you can see this until you publish. Your invoicing details, GSTIN and
           contact information are never part of a campaign.
         </p>
       </SectionCard>

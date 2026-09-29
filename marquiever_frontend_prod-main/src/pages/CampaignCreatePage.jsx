@@ -37,18 +37,21 @@ import { page, withReducedMotion, usePrefersReducedMotion } from '../lib/motion'
  * A save fires 1.2 seconds after the last edit. It never fires while another is
  * in flight; a save that fails leaves the local state alone and says so, so the
  * brand can keep typing and retry rather than losing a section to a dropped
- * connection. Autosave is suspended entirely once the campaign leaves `draft` —
- * a campaign in review or live is not editable, and the server would refuse
- * every keystroke.
+ * connection. Autosave is suspended entirely once the campaign is live — an
+ * open campaign is not editable, and the server would refuse every keystroke.
  *
- * ── "Publish" means submit for review ──────────────────────────────────────
+ * ── "Publish" means live ───────────────────────────────────────────────────
  *
- * Marqueiver reviews every campaign before creators see it — that is existing
- * platform behaviour and predates this wizard. So the final action sends the
- * campaign into the review queue (`draft` → `pending_review`), and the wizard
- * says exactly that rather than implying it goes live on the press of a button.
- * `status` here is the existing five-state lifecycle; `draft` and everything
- * downstream of publishing are the two the brand acts on.
+ * The final action takes the campaign from `draft` to `open`, and creators can
+ * find and apply to it immediately. There is no approval step in between: what
+ * stands between a brief and a live campaign is the readiness checklist, which
+ * the review step shows and the server enforces on the same function.
+ *
+ * `editable` mirrors the server's `CAMPAIGN_EDITABLE_STATUSES` rather than
+ * listing its own states. That matters for the two legacy review states: a
+ * campaign left in the old approval queue is the brand's to finish and publish
+ * now, and a wizard that still treated it as frozen would strand it with no
+ * way forward at all.
  */
 
 const STEPS = [
@@ -103,7 +106,9 @@ export default function CampaignCreatePage() {
   const inFlight = useRef(false);
   const pending = useRef(null);
 
-  const editable = !campaign?.status || campaign.status === 'draft' || campaign.status === 'rejected';
+  /** The server's `CAMPAIGN_EDITABLE_STATUSES`, mirrored — see the note above. */
+  const EDITABLE = ['draft', 'pending_review', 'rejected'];
+  const editable = !campaign?.status || EDITABLE.includes(campaign.status);
 
   /* ── load an existing draft ── */
   useEffect(() => {
@@ -224,13 +229,13 @@ export default function CampaignCreatePage() {
     setPublishing(true);
     try {
       // Save first: publishing a campaign whose last edit never landed would
-      // send the reviewer a version the brand never saw.
+      // put a version the brand never saw in front of creators.
       await save(campaign);
       if (!id) throw new Error('The draft has not been saved yet.');
 
-      const { data } = await api.submitCampaignForReview(id);
+      const { data } = await api.publishCampaign(id);
       setCampaign((cur) => ({ ...cur, status: data.status }));
-      toast.push('Sent to Marqueiver for review', 'success');
+      toast.push('Campaign is live — creators can apply now', 'success');
       navigate('/campaigns');
     } catch (e) {
       // The server answers a refusal with the same checklist the review step
@@ -301,7 +306,7 @@ export default function CampaignCreatePage() {
               </h1>
               <p className="text-sm text-muted mt-1.5 leading-relaxed max-w-xl">
                 Eight sections. Your work saves as you go, and nothing is visible to creators until
-                Marqueiver approves it.
+                you publish.
               </p>
             </div>
             <div className="flex items-center gap-2.5 shrink-0">
@@ -313,7 +318,7 @@ export default function CampaignCreatePage() {
           {!editable && (
             <div className="mt-4">
               <DraftNotice>
-                This campaign is {campaign.status === 'pending_review' ? 'waiting for review' : campaign.status}
+                This campaign is {campaign.status === 'open' ? 'live' : campaign.status}
                 {' '}and can no longer be edited — creators apply against what they were shown. To change
                 it, close it and create a new one.
               </DraftNotice>

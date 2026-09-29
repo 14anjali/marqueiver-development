@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { api } from '../../lib/api';
 import { Spinner, useToast, ErrorBlock } from '../../lib/ui-state';
@@ -43,6 +44,8 @@ export default function FacebookPages({ onChange }) {
   const [availableError, setAvailableError] = useState(null);
   const [chosen, setChosen] = useState([]);
   const [adding, setAdding] = useState(false);
+  /** True between an OAuth return that asked for a selection and that selection. */
+  const [pendingSelection, setPendingSelection] = useState(false);
 
   const [connecting, setConnecting] = useState(false);
   const [syncingId, setSyncingId] = useState(null);
@@ -52,6 +55,7 @@ export default function FacebookPages({ onChange }) {
 
   const reduced = usePrefersReducedMotion();
   const toast = useToast();
+  const [params, setParams] = useSearchParams();
 
   /* ── the Pages this user has connected ─────────────────────────────────── */
   useEffect(() => {
@@ -89,7 +93,7 @@ export default function FacebookPages({ onChange }) {
   }
 
   /* ── the picker ────────────────────────────────────────────────────────── */
-  async function openPicker() {
+  const openPicker = useCallback(async () => {
     setPicker(true);
     setAvailable(null);
     setAvailableError(null);
@@ -97,10 +101,54 @@ export default function FacebookPages({ onChange }) {
     try {
       const { data } = await api.facebookPages();
       setAvailable(data);
+
+      /*
+        One Page to choose from is still a choice, but it should not be busy
+        work: it arrives ticked, so the person confirms rather than hunts for
+        the checkbox. The server auto-connects a lone Page only for someone
+        with none connected yet — everybody else lands here, and for them this
+        is usually the single new Page they just granted.
+      */
+      const selectable = (data?.pages ?? []).filter((p) => !p.connected);
+      if (selectable.length === 1) setChosen([selectable[0].id]);
     } catch (e) {
       setAvailableError(e);
     }
-  }
+  }, []);
+
+  /**
+   * The OAuth return, finished.
+   *
+   * The backend ends a multi-Page authorisation by redirecting to
+   * `…?fb=select-page`, which said "choose your Pages" to a screen where
+   * nothing was listening — the picker below existed and worked, but only ever
+   * opened from the "Add another Page" button. So the person landed on their
+   * profile, was told nothing, and the Pages Facebook had just granted sat
+   * unconnected behind a `pending_selection` session row.
+   *
+   * `fb` and `message` are cleared once the chooser is open so that a refresh,
+   * or Back, does not reopen a chooser that has already been dealt with. The
+   * profile page has by then written `section=social` into the URL, so
+   * dropping these does not move the reader off this section.
+   */
+  useEffect(() => {
+    if (params.get('fb') !== 'select-page') return;
+
+    openPicker();
+    /*
+      Remembered, because the URL is about to be cleared and dismissing the
+      chooser must not strand the person: they have authorised Facebook, the
+      Pages are waiting, and without this the empty state would offer only
+      "Connect Facebook" — sending them back through an OAuth round trip they
+      have already completed.
+    */
+    setPendingSelection(true);
+
+    const next = new URLSearchParams(params);
+    next.delete('fb');
+    next.delete('message');
+    setParams(next, { replace: true });
+  }, [params, setParams, openPicker]);
 
   async function addChosen() {
     if (!chosen.length) return;
@@ -112,6 +160,7 @@ export default function FacebookPages({ onChange }) {
         'success',
       );
       setPicker(false);
+      setPendingSelection(false);
       reload();
       onChange?.();
     } catch (e) {
@@ -198,6 +247,7 @@ export default function FacebookPages({ onChange }) {
   if (!pages.length) {
     return (
       <>
+        {pendingBanner()}
         <div className="rounded-xl3 border border-dashed border-line bg-gradient-to-br from-brand-50/50 to-pink-50/40
                         p-7 text-center">
           <Platform name="facebook" className="w-12 h-12 mx-auto" />
@@ -221,6 +271,7 @@ export default function FacebookPages({ onChange }) {
 
   return (
     <>
+      {pendingBanner()}
       <motion.div
         variants={withReducedMotion(stagger, reduced)}
         initial="hidden"
@@ -282,6 +333,33 @@ export default function FacebookPages({ onChange }) {
       />
     </>
   );
+
+  /**
+   * The way back into a chooser that was dismissed.
+   *
+   * Only shown after an OAuth return asked for a selection and before one was
+   * made, so it cannot appear for somebody who has simply not connected
+   * Facebook — the honest difference between "you have not authorised us" and
+   * "you have, and there is a step left".
+   */
+  function pendingBanner() {
+    if (!pendingSelection || picker) return null;
+
+    return (
+      <div className="rounded-xl2 border border-brand-200 bg-brand-50/60 p-4 mb-3
+                      flex flex-wrap items-center gap-3 justify-between">
+        <div className="min-w-0">
+          <p className="text-sm font-semibold text-ink">Facebook is authorised — choose your Pages</p>
+          <p className="text-xs text-muted mt-0.5 leading-relaxed">
+            Nothing is connected until you pick at least one.
+          </p>
+        </div>
+        <button onClick={openPicker} className="btn-brand text-sm shrink-0">
+          Choose Pages
+        </button>
+      </div>
+    );
+  }
 
   /* The picker is used from two places, so it is defined once. */
   function pickerModal() {
