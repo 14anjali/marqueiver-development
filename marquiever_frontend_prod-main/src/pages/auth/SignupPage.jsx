@@ -6,7 +6,7 @@ import { useAuth } from '../../lib/auth';
 import { Spinner } from '../../lib/ui-state';
 import { AuthShell, AuthHeading, AuthSteps, BackButton } from '../../components/auth/AuthShell';
 import {
-  MethodButton, MethodUnavailable, AuthError, DevCodeNote, Field, OrDivider,
+  MethodButton, MethodUnavailable, AuthError, DevCodeNote, ReviewOtpNote, Field, OrDivider,
   WhatsAppMark, MailMark,
 } from '../../components/auth/AuthBits';
 import CustomDatePicker from "../../components/auth/CustomDatePicker.jsx";
@@ -403,7 +403,7 @@ export default function SignupPage() {
             <div className="space-y-4 mt-4">
               <Field
                 id="signup-phone" label="Mobile number" type="tel" inputMode="tel"
-                autoComplete="tel" placeholder="+91 90000 00000"
+                autoComplete="tel" placeholder="90000 00000"
                 icon={<WhatsAppMark className="w-[18px] h-[18px]" />}
                 value={draftPhone}
                 onChange={(e) => { setDraftPhone(e.target.value); setFieldError({}); }}
@@ -411,8 +411,10 @@ export default function SignupPage() {
                 error={fieldError.phone}
                 hint="Include your country code, or we'll assume +91."
               />
-              <button onClick={startPhone} disabled={otp.sending} className="auth-btn-primary">
-                {otp.sending ? <Spinner className="w-5 h-5" /> : 'Send code on WhatsApp'}
+              <button onClick={startPhone} disabled={otp.sending || otp.cooldown > 0} className="auth-btn-primary">
+                {otp.sending
+                  ? <Spinner className="w-5 h-5" />
+                  : otp.cooldown > 0 ? `Send code on WhatsApp in ${otp.cooldown}s` : 'Send code on WhatsApp'}
               </button>
             </div>
           </div>
@@ -437,8 +439,11 @@ export default function SignupPage() {
                 onKeyDown={(e) => e.key === 'Enter' && startEmail()}
                 error={fieldError.email}
               />
-              <button onClick={startEmail} disabled={otp.sending} className="auth-btn-primary">
-                {otp.sending ? <Spinner className="w-5 h-5" /> : 'Send code'}
+              {/* Same live-cooldown fix as LoginPage — see the note there. */}
+              <button onClick={startEmail} disabled={otp.sending || otp.cooldown > 0} className="auth-btn-primary">
+                {otp.sending
+                  ? <Spinner className="w-5 h-5" />
+                  : otp.cooldown > 0 ? `Send code in ${otp.cooldown}s` : 'Send code'}
               </button>
             </div>
           </div>
@@ -470,7 +475,7 @@ export default function SignupPage() {
               <Field
                 id="signup-name"
                 label={role === 'creator' ? 'Your name or handle' : 'Company name'}
-                placeholder={role === 'creator' ? 'e.g. Damyanti Verma' : 'e.g. Mamaearth'}
+                placeholder={role === 'creator' ? ' Full Name' : ' Example Pvt. Ltd'}
                 autoComplete={role === 'creator' ? 'name' : 'organization'}
                 value={profile.displayName}
                 onChange={(e) => setProfile((p) => ({ ...p, displayName: e.target.value }))}
@@ -802,7 +807,20 @@ export function VerifyStep({ otp, onBack, onSubmit, eyebrow, extraError, busy = 
       />
 
       <AuthError error={otp.error ?? extraError} />
-      <DevCodeNote code={otp.devCode} />
+      {/*
+        The review notice takes precedence over the mock-mode hint, and the two
+        are never shown together: two codes on one screen leaves the reader
+        guessing which to type.
+
+        This is the SHARED verify step — login and signup both render it — which
+        is why the notice belongs here rather than in any one page. It was first
+        added only to `ContactVerify.jsx`, which turned out to be the onboarding
+        "add your missing channel" screen and not a sign-in screen at all, so the
+        notice never appeared where anybody was actually testing.
+      */}
+      {otp.reviewNotice
+        ? <ReviewOtpNote notice={otp.reviewNotice} />
+        : <DevCodeNote code={otp.devCode} />}
 
       <div className="space-y-5 mt-5">
         <OtpInput

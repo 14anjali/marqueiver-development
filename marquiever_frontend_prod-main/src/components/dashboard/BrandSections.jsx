@@ -78,7 +78,7 @@ export function BrandHero({ profile, attentionCount, verified }) {
       className="card-edge overflow-hidden relative"
     >
       <div
-        className="relative h-28 sm:h-36"
+        className="relative h-20 sm:h-24"
         style={hasCover ? {
           backgroundImage: `url(${profile.coverUrl})`,
           backgroundSize: 'cover',

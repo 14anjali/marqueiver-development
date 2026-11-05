@@ -82,6 +82,33 @@ export default function ProfilePage() {
   return isCreator ? <CreatorAccountCenter /> : <BrandAccountCenter />;
 }
 
+/**
+ * A social provider sends the browser back here with its result in the query
+ * string and no section — so the default applies, Overview renders, and the
+ * connected-accounts card is not mounted at all.
+ *
+ * That is what made Facebook's Page chooser invisible: the backend finishes
+ * OAuth, redirects with `?fb=select-page`, and the one component that can open
+ * the chooser (`FacebookPages`) was never on the page to see it.
+ *
+ * The section is *written into the URL* rather than merely defaulted, and that
+ * is the load-bearing part: `FacebookPages` clears `fb` once it has acted on
+ * it, and a section that was only inferred from `fb` would collapse back to
+ * Overview at that moment — unmounting the chooser it had just opened.
+ */
+const PROVIDER_PARAMS = ['fb', 'ig', 'yt'];
+
+function useProviderReturnSection(params, setParams, requested) {
+  useEffect(() => {
+    if (requested) return;
+    if (!PROVIDER_PARAMS.some((k) => params.get(k))) return;
+
+    const next = new URLSearchParams(params);
+    next.set('section', 'social');
+    setParams(next, { replace: true });
+  }, [params, setParams, requested]);
+}
+
 /* ═══════════════════════════ creator account centre ══════════════════════════ */
 
 function CreatorAccountCenter() {
@@ -100,6 +127,8 @@ function CreatorAccountCenter() {
 
   const requested = params.get('section');
   const active = SECTIONS.some((s) => s.id === requested) ? requested : 'overview';
+
+  useProviderReturnSection(params, setParams, requested);
 
   /**
    * Load the profile.
@@ -364,6 +393,8 @@ function BrandAccountCenter() {
 
   const requested = params.get('section');
   const active = BRAND_SECTIONS.some((s) => s.id === requested) ? requested : 'overview';
+
+  useProviderReturnSection(params, setParams, requested);
 
   /**
    * Load the profile.

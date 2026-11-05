@@ -1,0 +1,118 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/**
+ * Admin styles.
+ *
+ * ── Why this is not the public app's stylesheet ─────────────────────────────
+ *
+ * `frontend/src/styles/index.css` is 699 lines of product surfaces — deal
+ * cards, money panels, chart themes, offer stacks — almost none of which an
+ * admin screen has. Importing it would make the admin bundle carry the public
+ * product's design and, worse, make every change to a deal card a change the
+ * admin app has to be rebuilt for.
+ *
+ * The tokens are shared, because the two apps should look like one company:
+ * `tailwind.config.js` is copied across unchanged, so the palette, the type
+ * scale and the elevation scale are identical. Only the component classes are
+ * written fresh, and only the ones these two screens use.
+ *
+ * When the admin app grows enough that the two really do converge on the same
+ * components, that is the moment to extract a shared package — with evidence
+ * about which ones. Not before.
+ */
+
+@layer base {
+  body {
+    @apply bg-bg text-ink font-sans antialiased;
+  }
+
+  /* One visible focus treatment everywhere, so keyboard use is never guesswork. */
+  :focus-visible {
+    @apply outline-none ring-2 ring-brand-500 ring-offset-2 ring-offset-white;
+  }
+}
+
+@layer components {
+  /**
+   * The sign-in card.
+   *
+   * Deliberately narrow and centred on a dark ground: an admin panel should not
+   * look like the consumer product's front door, because an operator who lands
+   * on the wrong one should notice immediately.
+   */
+  .admin-card {
+    @apply w-full max-w-[26rem] rounded-xl3 bg-white/95 backdrop-blur
+           shadow-lifted border border-white/40 p-7 sm:p-8;
+  }
+
+  .admin-label {
+    @apply block text-[13px] font-semibold text-ink-soft mb-1.5;
+  }
+
+  .admin-input {
+    @apply w-full rounded-xl2 border border-line bg-lilac/60 px-3.5 py-3
+           text-[15px] text-ink placeholder:text-muted
+           transition-colors duration-150
+           focus:bg-white focus:border-brand-400;
+  }
+
+  .admin-input[aria-invalid='true'] {
+    @apply border-rose-300 bg-rose-50/60;
+  }
+
+  .admin-btn {
+    @apply w-full rounded-xl2 bg-brand-grad text-white font-semibold text-[15px]
+           py-3.5 shadow-raised transition
+           hover:shadow-pop disabled:opacity-60 disabled:cursor-not-allowed
+           disabled:shadow-none inline-flex items-center justify-center gap-2;
+  }
+
+  .admin-btn-quiet {
+    @apply rounded-xl2 border border-line bg-white px-4 py-2.5 text-sm font-semibold
+           text-ink-soft transition hover:bg-lilac hover:text-ink;
+  }
+
+  /* Field-level and form-level problems read the same way. */
+  .admin-error {
+    @apply rounded-xl2 border border-rose-200 bg-rose-50 px-3.5 py-3
+           text-[13px] leading-relaxed text-rose-800;
+  }
+
+  /* Temporary mock sign-in banner. Amber, not red: not an error, a warning. */
+  .admin-notice {
+    @apply rounded-xl2 border border-amber-300 bg-amber-50 px-3.5 py-3
+           text-[12.5px] leading-relaxed text-amber-900;
+  }
+
+  .admin-field-error {
+    @apply mt-1.5 text-[12.5px] text-rose-700;
+  }
+
+  .admin-panel {
+    @apply rounded-xl3 border border-line bg-white shadow-card p-6 sm:p-7;
+  }
+
+  .admin-pill {
+    @apply inline-flex items-center rounded-full bg-brand-50 px-3 py-1
+           text-[12px] font-semibold tracking-wide text-brand-700;
+  }
+}
+
+/* The wordmark gradient, matched to the public app's logo treatment. */
+.admin-wordmark {
+  @apply bg-logo-grad bg-clip-text text-transparent;
+}
+
+/* A spinner that does not depend on an animation library. */
+@keyframes admin-spin { to { transform: rotate(360deg); } }
+.admin-spinner {
+  @apply h-4 w-4 rounded-full border-2 border-white/40 border-t-white;
+  animation: admin-spin 0.6s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .admin-spinner { animation-duration: 1.6s; }
+  * { transition-duration: 0.01ms !important; }
+}

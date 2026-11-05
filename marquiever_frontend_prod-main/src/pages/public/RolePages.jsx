@@ -5,7 +5,7 @@ import FaqList from '../../components/public/FaqList';
 import AudienceFlows from '../../components/public/AudienceFlows';
 import CreatorSections from '../../components/public/CreatorSections';
 import ClosingCta from '../../components/public/ClosingCta';
-import MoneyExplainer from '../../components/public/MoneyExplainer';
+// import MoneyExplainer from '../../components/public/MoneyExplainer';
 import { useAuth } from '../../lib/auth';
 import * as Icons from '../../components/icons';
 import BrandSections from '../../components/public/BrandSections';
@@ -48,7 +48,7 @@ function PageHead({ title, lede, primary, primaryLabel, badge, aside, foot }) {
   const { isAuthed } = useAuth();
 
   return (
-    <section className="liquid-stage pt-10 pb-16 md:pt-16 md:pb-24 -mt-[4.5rem]">
+    <section className="liquid-stage pt-10 pb-20 md:pt-16 md:pb-24 -mt-[4.5rem]">
       {/* One light field only. The home page carries two; a secondary page that
           matches it exactly competes with it. */}
       <div
@@ -66,10 +66,10 @@ function PageHead({ title, lede, primary, primaryLabel, badge, aside, foot }) {
         /for-brands, whose reference puts a wall of creators beside the
         headline — a layout the other heads have nothing to put in.
       */}
-      <div className="container-wide relative z-10 pt-[4.5rem]">
+      <div className="container-wide relative z-10 pt-[2rem]">
         <div className={aside ? 'grid lg:grid-cols-12 gap-10 lg:gap-12 items-center' : ''}>
         <div className={aside ? 'lg:col-span-7' : ''}>
-        {badge && (
+        {/* {badge && (
           <motion.span
             className="liquid-chip inline-flex items-center gap-2 px-3.5 py-1.5 text-xs font-medium text-ink-soft"
             initial={reduce ? false : { opacity: 0, y: 12 }}
@@ -78,7 +78,7 @@ function PageHead({ title, lede, primary, primaryLabel, badge, aside, foot }) {
           >
             {badge}
           </motion.span>
-        )}
+        )} */}
 
         <motion.h1
           className="display-hero text-ink mt-6 max-w-4xl"
@@ -187,7 +187,7 @@ export function ForCreatorsPage() {
       <CreatorSections />
 
       {/* Kept — it answers "what do I actually take home" with the live rate. */}
-      <MoneyExplainer side="creator" />
+      {/* <MoneyExplainer side="creator" /> */}
 
       <FaqList limit={4} />
 
@@ -263,7 +263,7 @@ export function ForBrandsPage() {
       <BrandSections />
 
       {/* Kept — it answers "is there a fee on top" with the live rate. */}
-      <MoneyExplainer side="brand" />
+      {/* <MoneyExplainer side="brand" /> */}
 
       <FaqList limit={4} />
 

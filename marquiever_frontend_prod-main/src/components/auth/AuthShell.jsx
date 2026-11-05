@@ -48,12 +48,11 @@ export function AuthShell({ children, aside, wide = false }) {
 
 function AuthAside({ children }) {
   return (
-    <aside className="hidden lg:flex flex-col justify-between p-12 xl:p-16 text-white" aria-hidden="true">
+    <aside className="hidden lg:flex flex-col justify-center p-12 xl:p-16 text-white" aria-hidden="true">
       <Link to="/" tabIndex={-1} className="inline-block w-fit">
         <FooterLogo tone="light" />
       </Link>
       <div className="max-w-md anim-rise">{children ?? <DefaultAside />}</div>
-      <p className="text-white/40 text-sm">© 2026 Marqueiver · Dahmion Technologies</p>
     </aside>
   );
 }
@@ -70,7 +69,7 @@ function DefaultAside() {
       <p className="text-white/70 mt-5 leading-relaxed">
         Escrow-secured collaborations, verified audience data, and one place to run every deal.
       </p>
-      <AsideStats />
+      {/* <AsideStats /> */}
     </>
   );
 }

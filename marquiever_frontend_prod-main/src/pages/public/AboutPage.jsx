@@ -108,7 +108,7 @@ function Hero() {
   const reduce = useReducedMotion();
 
   return (
-    <section className="liquid-stage pt-10 pb-16 md:pt-16 md:pb-24 -mt-[4.5rem]">
+    <section className="liquid-stage pt-10 pb-20 md:pt-16 md:pb-24 -mt-[4.5rem]">
       {/* Liquid background */}
       <div
         className="pointer-events-none absolute -top-40 -left-32 w-[42rem] h-[42rem] rounded-full
@@ -131,18 +131,11 @@ function Hero() {
         }}
       />
 
-      <div className="container-wide relative z-10 pt-[4.5rem]">
+      <div className="container-wide relative z-10 pt-[2rem]">
 
         {/* Original content */}
         <div className="text-center max-w-4xl mx-auto">
-          <motion.span
-            className="liquid-chip inline-flex items-center gap-2 px-3.5 py-1.5 text-xs font-medium text-ink-soft"
-            initial={reduce ? false : { opacity: 0, y: 12 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.45, ease: EASE }}
-          >
-            About Marqueiver
-          </motion.span>
+         
 
           <motion.h1
             className="display-hero text-ink mt-6"

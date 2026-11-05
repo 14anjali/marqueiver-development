@@ -288,34 +288,57 @@ function Campaign() {
   return (
     <section className="liquid-stage liquid-stage--ink text-white">
       <div className="container-wide relative z-10 py-20 md:py-28">
+
+        {/* Header */}
         <Reveal className="grid lg:grid-cols-12 gap-6 lg:gap-10 items-end">
           <div className="lg:col-span-7">
             <RevealItem variants={fadeUp}>
-              <p className="eyebrow !text-brand-300">Campaign</p>
+              <div className="flex items-center gap-3">
+                <span
+                  className="inline-flex h-9 w-9 items-center justify-center rounded-xl
+                             bg-white/10 border border-white/15
+                             shadow-[0_0_24px_rgba(168,85,247,0.25)]"
+                  aria-hidden="true"
+                >
+                  <Icons.FileText className="w-5 h-5 text-brand-300" />
+                </span>
+
+                <p className="eyebrow !text-brand-300 !mb-0">
+                  Campaign
+                </p>
+              </div>
             </RevealItem>
+
             <RevealItem variants={fadeUp}>
-              <h2 className="display-section !text-white mt-3">
+              <h2 className="display-section !text-white mt-4">
                 Right creator. Right brief. One place.
               </h2>
             </RevealItem>
           </div>
+
           <div className="lg:col-span-5">
             <RevealItem variants={fadeUp}>
               <p className="text-lg text-white/70 leading-relaxed">
-                Create your campaign, share the brief, communicate with creators and manage
-                the collaboration from one place.
+                Create your campaign, share the brief, communicate with creators
+                and manage the collaboration from one place.
               </p>
             </RevealItem>
           </div>
         </Reveal>
 
-        {/*
-          Four beats with the arrow between them, in the list itself rather than
-          in an overlay row — the same shape the creator page's payment flow
-          uses, for the same reason: an overlay positioned by percentage lands
-          inside the cards at every width but the one it was eyeballed at.
-        */}
-        <Reveal className="mt-12" each={0.08}>
+        {/* Campaign workflow */}
+        <Reveal className="mt-14" each={0.08}>
+
+          <RevealItem variants={fadeUp}>
+            <div className="flex items-center gap-3 mb-7">
+              <span className="h-px w-8 bg-brand-300/40" />
+
+              <h3 className="font-display font-bold text-xl text-white/90">
+                From brief to review.
+              </h3>
+            </div>
+          </RevealItem>
+
           <RevealItem
             variants={fadeUp}
             as="ol"
@@ -323,33 +346,68 @@ function Campaign() {
           >
             {BRAND_CAMPAIGN_FLOW.map((beat, i) => {
               const Icon = Icons[BEAT_ICON[beat.title]] ?? Icons.Check;
+
               return (
                 <li
                   key={beat.title}
                   className="flex flex-col sm:flex-row sm:items-center sm:flex-1 w-full"
                 >
-                  <div className="liquid-tile-ink group rounded-xl2 px-5 py-6 w-full sm:flex-1
-                                  text-center transition-colors duration-300 hover:bg-white/[0.07]">
-                    <span className="w-10 h-10 rounded-xl2 bg-white/10 grid place-items-center
-                                     mx-auto text-brand-300 transition-transform duration-300
-                                     group-hover:-translate-y-0.5">
+                  {/* Step card */}
+                  <div
+                    className="liquid-tile-ink group relative rounded-xl2
+                               px-5 py-7 w-full sm:flex-1 text-center
+                               border border-white/[0.08]
+                               transition-all duration-300
+                               hover:bg-white/[0.07]
+                               hover:border-brand-300/20
+                               hover:-translate-y-1"
+                  >
+                    {/* Icon */}
+                    <span
+                      className="relative w-11 h-11 rounded-xl2
+                                 bg-white/[0.07]
+                                 border border-white/10
+                                 grid place-items-center mx-auto
+                                 text-brand-300
+                                 shadow-[0_0_22px_rgba(168,85,247,0.12)]
+                                 transition-all duration-300
+                                 group-hover:bg-brand-400/10
+                                 group-hover:border-brand-300/20
+                                 group-hover:shadow-[0_0_28px_rgba(168,85,247,0.22)]
+                                 group-hover:-translate-y-0.5"
+                    >
                       <Icon className="w-5 h-5" />
                     </span>
-                    <span className="block text-[11px] font-semibold tracking-[0.14em] uppercase
-                                     text-white/35 tnum mt-4">
-                      {String(i + 1).padStart(2, '0')}
+
+                    {/* Step number */}
+                    <span
+                      className="block text-[10px] font-semibold
+                                 tracking-[0.16em] uppercase
+                                 text-brand-300/60 tnum mt-5"
+                    >
+                      Step {String(i + 1).padStart(2, '0')}
                     </span>
-                    <span className="block text-[15px] font-semibold text-white/90 leading-snug mt-1">
+
+                    {/* Title */}
+                    <span
+                      className="block text-[15px] font-semibold
+                                 text-white/90 leading-snug mt-2"
+                    >
                       {beat.title}
                     </span>
                   </div>
 
+                  {/* Connector */}
                   {i < BRAND_CAMPAIGN_FLOW.length - 1 && (
                     <span
-                      className="self-center shrink-0 text-white/35 py-2 sm:py-0 sm:px-2.5"
+                      className="self-center shrink-0
+                                 text-brand-300/45
+                                 py-2 sm:py-0 sm:px-3"
                       aria-hidden="true"
                     >
-                      <Icons.ChevRight className="w-5 h-5 rotate-90 sm:rotate-0" />
+                      <Icons.ChevRight
+                        className="w-5 h-5 rotate-90 sm:rotate-0"
+                      />
                     </span>
                   )}
                 </li>
@@ -357,12 +415,22 @@ function Campaign() {
             })}
           </RevealItem>
 
+          {/* Bottom statement */}
           <RevealItem variants={reduce ? fadeUp : scaleIn}>
-            <p className="liquid-tile-ink rounded-xl2 mt-6 px-6 py-5 text-center
-                          text-base sm:text-lg text-white/90 font-medium leading-relaxed">
-              One campaign, one thread, one record — from the brief to the review.
-            </p>
+            <div
+              className="liquid-tile-ink rounded-xl2 mt-7
+                         px-6 py-5 text-center
+                         border border-white/[0.07]
+                         bg-white/[0.025]"
+            >
+              <p className="text-base sm:text-lg text-white/90
+                            font-medium leading-relaxed">
+                One campaign, one thread, one record —
+                from the brief to the review.
+              </p>
+            </div>
           </RevealItem>
+
         </Reveal>
       </div>
     </section>

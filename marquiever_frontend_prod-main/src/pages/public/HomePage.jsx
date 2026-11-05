@@ -63,7 +63,6 @@ export default function HomePage() {
       <Pillars />
       <Flow />
       <Intelligence />
-      <AudienceFlows />
       <Platform />
       <Trust />
       <ClosingCta />
@@ -110,12 +109,29 @@ function Hero() {
               </span>
             </motion.div>
 
-            <h1 className="display-hero text-ink mt-6">
-              <WordReveal text="Where brands find creators." delay={0.12} />
-              <span className="block text-flow">
-                <WordReveal text="And creators get discovered." delay={0.34} />
-              </span>
-            </h1>
+           <h3
+  className="display-hero text-ink mt-6"
+  style={{
+    fontSize: "clamp(2rem, 4vw, 4rem)",
+    lineHeight: 1.1,
+  }}
+>
+  <span className="block">
+    <WordReveal text="Where brands" delay={0.12} />
+  </span>
+
+  <span className="block">
+    <WordReveal text="find creators." delay={0.22} />
+  </span>
+
+  <span className="block text-flow">
+    <WordReveal text="& creators get" delay={0.34} />
+  </span>
+
+  <span className="block text-flow">
+    <WordReveal text="discovered." delay={0.44} />
+  </span>
+</h3>
 
             <motion.p
               className="text-lg text-ink-soft mt-6 max-w-xl leading-relaxed"
@@ -207,9 +223,9 @@ function Pillars() {
                 <p className="eyebrow !text-brand-300">The Marqueiver advantage</p>
               </RevealItem>
               <RevealItem variants={fadeUp}>
-                <h2 className="display-section mt-3 !text-white">
+                <h3 className="display-section mt-3 !text-white !text-[clamp(2.3rem,5vw,2.8rem)]">
                   Everything you need to build better creator partnerships.
-                </h2>
+                </h3>
               </RevealItem>
             </Reveal>
 
@@ -221,7 +237,7 @@ function Pillars() {
                 {PILLARS.map((p, i) => (
                   <motion.span
                     key={p.n}
-                    className="absolute inset-0 font-display font-extrabold text-[5rem] leading-none
+                    className="absolute inset-0 font-display font-extrabold text-[4rem] leading-none
                                bg-gradient-to-br from-brand-300 via-pink-500 to-money-300
                                bg-clip-text text-transparent tnum select-none"
                     initial={false}
@@ -283,7 +299,7 @@ function PillarPanel({ pillar, Icon, isActive }) {
       ref={ref}
       onPointerMove={onPointerMove}
       onPointerLeave={onPointerLeave}
-      className={`liquid-pane-ink relative overflow-hidden p-6 sm:p-8
+      className={`liquid-pane-ink relative overflow-hidden p-5 sm:p-8
                   ${isActive ? '!border-white/25' : ''}`}
       style={{ transition: 'transform .4s cubic-bezier(.22,.7,.3,1), border-color .5s' }}
     >

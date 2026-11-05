@@ -101,27 +101,61 @@ const OTP_LENGTH = Number(process.env.OTP_LENGTH ?? 6);
  * by `META_REVIEW_MODE` going back to false once Meta has finished.
  */
 const metaReview = (() => {
-    const enabled = bool(process.env.META_REVIEW_MODE, false);
-    // Lower-cased and trimmed to match `normaliseIdentifier('email', …)` exactly.
-    // A configured address that differs only in case must still match.
-    const email = String(process.env.META_REVIEW_EMAIL ?? '').trim().toLowerCase();
-    const otp = String(process.env.META_REVIEW_OTP ?? '').trim();
+    /**
+     * Surrounding quotes are stripped before anything else is decided.
+     *
+     * `.env` files are parsed by dotenv, which removes quotes — but a variable
+     * set in a hosting dashboard is not, so typing `"123456"` into the field
+     * stores the quote characters literally. The value then fails the digits
+     * check, the mode silently stays off, and the reviewer is sent an ordinary
+     * OTP to an inbox nobody can open. There is nothing on screen to explain it,
+     * which makes this the single most likely way to lose a review cycle.
+     *
+     * Two kinds of quote, because both get typed.
+     */
+    const unquote = (v) => String(v ?? '').trim().replace(/^["']|["']$/g, '').trim();
+
+    const rawMode = unquote(process.env.META_REVIEW_MODE);
+    // Lower-cased to match `normaliseIdentifier('email', …)` exactly. A
+    // configured address that differs only in case must still match.
+    const email = unquote(process.env.META_REVIEW_EMAIL).toLowerCase();
+    const otp = unquote(process.env.META_REVIEW_OTP);
+
+    const TRUTHY = ['1', 'true', 'yes', 'on'];
+    const FALSY = ['', '0', 'false', 'no', 'off'];
+    const modeWord = rawMode.toLowerCase();
+    const enabled = TRUTHY.includes(modeWord);
+
+    /*
+      A mode value that is neither truthy nor falsy is a typo, not a decision.
+      It must not read as "off" silently: somebody set the variable on purpose,
+      and the whole feature is now doing nothing.
+    */
+    const modeUnrecognised = !enabled && !FALSY.includes(modeWord);
 
     const codeIsUsable = new RegExp(`^\\d{${OTP_LENGTH}}$`).test(otp);
     const active = enabled && Boolean(email) && codeIsUsable;
 
-    return {
-        enabled,
-        email,
-        otp,
-        active,
-        /** Why it is off, for the boot warning. Never contains the code. */
-        misconfigured: enabled && !active
-            ? (!email
-                ? 'META_REVIEW_EMAIL is not set'
-                : `META_REVIEW_OTP must be exactly ${OTP_LENGTH} digits`)
-            : null,
-    };
+    /** Whether anything was configured at all — decides if silence is correct. */
+    const anySet = Boolean(rawMode || email || otp);
+
+    /**
+     * Why it is off, for the boot warning. Never contains the code.
+     *
+     * Reported whenever something was set and the mode is not active, rather
+     * than only when the mode parsed as on — the previous version said nothing
+     * at all for a quoted `"true"`, which is precisely the case that needs a
+     * message.
+     */
+    let misconfigured = null;
+    if (!active && anySet) {
+        if (modeUnrecognised) misconfigured = `META_REVIEW_MODE is "${rawMode}" — expected true or false`;
+        else if (!enabled) misconfigured = 'META_REVIEW_MODE is not set to true';
+        else if (!email) misconfigured = 'META_REVIEW_EMAIL is not set';
+        else misconfigured = `META_REVIEW_OTP must be exactly ${OTP_LENGTH} digits`;
+    }
+
+    return { enabled, email, otp, active, misconfigured };
 })();
 
 export const env = {

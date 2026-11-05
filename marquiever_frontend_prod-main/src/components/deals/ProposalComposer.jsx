@@ -257,7 +257,7 @@ export default function ProposalComposer({ open, onClose, basedOn, nextVersion, 
               <input
                 id="pr-mentions" value={form.mentions}
                 onChange={(e) => set('mentions', e.target.value)}
-                placeholder="mamaearth"
+                placeholder="Comapny Name"
                 className="field mt-1.5"
               />
             </div>

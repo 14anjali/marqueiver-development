@@ -283,6 +283,7 @@ export const getOnboardingState = catchAsync(async (req, res) => {
             signedUpWith: user.authProviders ?? [],
             avatarUrl: profile?.avatarUrl ?? '',
             bio: profile?.bio ?? '',
+            website: profile?.website ?? '',
             categories,
         },
 
@@ -336,11 +337,49 @@ export const getUploadUrlSchema = z.object({
     // (PortfolioPage.jsx calls this same endpoint) — fixed to be role-agnostic.
     purpose: z.enum(['brand-logo', 'portfolio', 'verification', 'avatar', 'banner', 'campaign', 'application', 'message', 'deliverable']).default('portfolio'),
 });
+
 export const getLogoUploadUrl = catchAsync(async (req, res) => {
     const { fileName, contentType, purpose } = req.body;
+
+    if (!fileName || !contentType) {
+        throw ApiError.badRequest('File name and content type are required');
+    }
+
     if (purpose === 'brand-logo' && req.auth.role !== 'brand') {
         throw ApiError.forbidden('Only brands upload a company logo');
     }
+
+    const allowedPurposes = [
+        'brand-logo',
+        'verification',
+        'avatar',
+        'banner',
+        'campaign',
+        'application',
+        'deliverable',
+        'message',
+        'portfolio',
+    ];
+
+    if (purpose && !allowedPurposes.includes(purpose)) {
+        throw ApiError.badRequest('Invalid upload purpose');
+    }
+
+    // Validate file type before creating upload details.
+    const allowedTypes = [
+        'image/jpeg',
+        'image/png',
+        'image/webp',
+        'image/gif',
+        'application/pdf',
+        'video/mp4',
+        'video/webm',
+    ];
+
+    if (!allowedTypes.includes(contentType)) {
+        throw ApiError.badRequest('This file type is not supported');
+    }
+
     const folder = purpose === 'brand-logo' ? 'brand-logos'
         : purpose === 'verification' ? 'verification-docs'
         : purpose === 'avatar' ? 'avatars'
@@ -350,10 +389,21 @@ export const getLogoUploadUrl = catchAsync(async (req, res) => {
         : purpose === 'deliverable' ? 'deliverables'
         : purpose === 'message' ? 'messages'
         : 'portfolio';
-    const key = `${folder}/${req.auth.sub}/${Date.now()}-${fileName}`;
+
+    // Avoid using an unsanitized filename in the storage key.
+    const safeFileName = fileName
+        .split(/[\\/]/)
+        .pop()
+        .replace(/[^a-zA-Z0-9._-]/g, '_')
+        .slice(0, 150);
+
+    const key = `${folder}/${req.auth.sub}/${Date.now()}-${safeFileName}`;
+
     const urls = await getUploadUrl(key, contentType);
+
     ok(res, urls);
 });
+
 
 /**
  * Save/resume onboarding (feature #4). The frontend calls this after each

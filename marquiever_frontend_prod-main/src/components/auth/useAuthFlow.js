@@ -13,10 +13,11 @@ import { api } from '../../lib/api';
  * mean the button becomes clickable at a moment the API may still refuse.
  */
 export function useOtpFlow({ purpose }) {
-  const [channel, setChannel] = useState(null);      // 'phone' | 'email'
+  const [channel, setChannel] = useState(null); // 'phone' | 'email'
   const [identifier, setIdentifier] = useState('');
   const [sentTo, setSentTo] = useState('');
   const [devCode, setDevCode] = useState('');
+
   /*
     Meta App Review only, and only ever a server-supplied sentence.
 
@@ -30,76 +31,301 @@ export function useOtpFlow({ purpose }) {
     to send this field at all; the client's only job is to render it.
   */
   const [reviewNotice, setReviewNotice] = useState('');
+
   const [code, setCode] = useState('');
   const [accountExists, setAccountExists] = useState(null);
   const [cooldown, setCooldown] = useState(0);
   const [sending, setSending] = useState(false);
   const [verifying, setVerifying] = useState(false);
   const [error, setError] = useState(null);
-  const [codeState, setCodeState] = useState('idle');  // idle | error | ok
-
+  const [codeState, setCodeState] = useState('idle'); // idle | error | ok
   const [attemptsLeft, setAttemptsLeft] = useState(null);
 
-  /**
-   * The countdown runs off a deadline, not off its own previous value.
-   *
-   * It used to be a `setTimeout` chain that decremented `cooldown`, with
-   * `startCooldown` clearing that timer before setting the new value. Two things
-   * went wrong with that, and together they are the "the timer just sits at 20"
-   * report:
-   *
-   *  1. **Setting the same number froze it.** `startCooldown(20)` cleared the
-   *     pending tick and then called `setCooldown(20)` while `cooldown` was
-   *     already 20. React bails out of a re-render when the state is unchanged,
-   *     so the effect never re-ran — the timer was dead and nothing restarted
-   *     it. A double-tapped "Send code", or a throttled send answering with the
-   *     same `retryAfterSeconds`, lands exactly there, and the user is left
-   *     looking at a number that will never move and a Resend that never
-   *     returns.
-   *  2. **A backgrounded tab drifted.** Browsers clamp timers in hidden tabs to
-   *     about once a minute, so a chain of one-second steps loses most of them;
-   *     the user comes back to a countdown that is a minute behind the server's.
-   *
-   * A deadline plus a plain interval that recomputes the remainder has neither
-   * property: nothing outside the effect touches the timer, so it cannot be left
-   * cleared, and every tick reads the clock, so returning to the tab shows the
-   * truth. The deadline itself still comes from the server's
-   * `resendAvailableInSeconds` — the client never invents a cooldown.
-   */
-  const [cooldownUntil, setCooldownUntil] = useState(0);   // epoch ms, 0 = none
+  /*
+    Keep the original lock error separately from the visible error.
 
+    `error` contains the message currently shown to the user.
+    `lockError` keeps the original server error so every countdown tick can
+    generate a fresh message from the original text instead of trying to
+    modify an already-counted-down message.
+  */
+  const [lockError, setLockError] = useState(null);
+
+  /**
+   * Countdown runs from an absolute deadline.
+   *
+   * The deadline comes from the server response:
+   * - resendAvailableInSeconds for a normal resend cooldown
+   * - retryAfterSeconds for an OTP lock
+   *
+   * The client never invents the lock duration.
+   */
+  const [cooldownUntil, setCooldownUntil] = useState(0);
+
+  /**
+   * Convert the server's lock error into a user-facing message.
+   *
+   * Examples:
+   *
+   *   Too many attempts. Try again after 15 minutes.
+   *
+   *   Too many attempts. Try again after 14 minutes 13 seconds.
+   *
+   * The original server error is always used as the source, so an already
+   * generated countdown is never used to calculate the next countdown.
+   */
+  const formatOtpLockError = useCallback((err, ch, remainingSeconds) => {
+    if (!err) return err;
+
+    const seconds = Math.max(
+      0,
+      Math.ceil(Number(remainingSeconds) || 0)
+    );
+
+    const details = err.detail?.details || {};
+
+    /*
+     * This formatter is only used when the backend has returned a temporary
+     * OTP lock / retry-after period.
+     *
+     * The backend may only return "Too many attempts" or "Please try again
+     * later". The user should still understand WHY they have to wait.
+     */
+    let reason =
+      details.reason ||
+      details.reasonMessage ||
+      err.detail?.reason ||
+      '';
+
+    const errorCode = String(
+      err.detail?.code ||
+      details.code ||
+      err.code ||
+      ''
+    ).toUpperCase();
+
+    /*
+     * For a temporary OTP lock, always give the user a clear explanation.
+     */
+    const isAttemptLock =
+      errorCode.includes('TOO_MANY_ATTEMPTS') ||
+      errorCode.includes('ATTEMPTS_EXCEEDED') ||
+      errorCode.includes('OTP_LOCKED') ||
+      errorCode.includes('OTP_ATTEMPT') ||
+      /too many attempts/i.test(err.message || '') ||
+      /try again later/i.test(err.message || '');
+
+    if (isAttemptLock) {
+      reason =
+        'Too many attempts. For security reasons, login has been temporarily blocked.';
+    }
+
+    /*
+     * If this is some other backend error, preserve its useful message.
+     */
+    if (!reason) {
+      reason = err.message || 'Please try again later.';
+
+      reason = reason
+        .replace(
+          /\s*Try again after\s+\d+\s+(?:second|seconds|minute|minutes)(?:\s+\d+\s+(?:second|seconds))?\.?/gi,
+          ''
+        )
+        .replace(
+          /\s*Try again later\.?/gi,
+          ''
+        )
+        .trim();
+    }
+
+    /*
+     * Keep channel-specific wording correct.
+     */
+    const unit = ch === 'email'
+      ? 'email address'
+      : 'mobile number';
+
+    reason = reason
+      .replace(/\bphone number\b/gi, unit)
+      .replace(/\bmobile number\b/gi, unit);
+
+    /*
+     * Build the live remaining-time text.
+     */
+    if (seconds > 0) {
+      const minutes = Math.floor(seconds / 60);
+      const secs = seconds % 60;
+
+      let remaining = '';
+
+      if (minutes > 0) {
+        remaining = `${minutes} ${
+          minutes === 1 ? 'minute' : 'minutes'
+        }`;
+
+        if (secs > 0) {
+          remaining += ` ${secs} ${
+            secs === 1 ? 'second' : 'seconds'
+          }`;
+        }
+      } else {
+        remaining = `${secs} ${
+          secs === 1 ? 'second' : 'seconds'
+        }`;
+      }
+
+      return {
+        ...err,
+
+        message: `${reason} Try again after ${remaining}.`,
+
+        detail: {
+          ...err.detail,
+
+          details: {
+            ...details,
+            otpChannel: ch,
+            retryAfterSeconds: seconds,
+          },
+        },
+      };
+    }
+
+    return {
+      ...err,
+      message: reason || 'Please try again later.',
+
+      detail: {
+        ...err.detail,
+
+        details: {
+          ...details,
+          otpChannel: ch,
+          retryAfterSeconds: 0,
+        },
+      },
+    };
+  }, []);
+
+  /**
+   * Start or clear the server-provided cooldown.
+   */
   const startCooldown = useCallback((seconds) => {
-    const s = Math.max(0, Math.ceil(Number(seconds) || 0));
-    setCooldownUntil(s > 0 ? Date.now() + s * 1000 : 0);
+    const s = Math.max(
+      0,
+      Math.ceil(Number(seconds) || 0)
+    );
+
+    setCooldownUntil(
+      s > 0 ? Date.now() + s * 1000 : 0
+    );
+
     setCooldown(s);
   }, []);
 
+  /**
+   * Countdown timer.
+   *
+   * Important:
+   * `lockError` is the ORIGINAL error.
+   * `error` is regenerated from it on every tick.
+   *
+   * This is what makes:
+   *
+   * 14 minutes 13 seconds
+   * 14 minutes 12 seconds
+   * 14 minutes 11 seconds
+   *
+   * actually update in the UI.
+   */
   useEffect(() => {
-    if (!cooldownUntil) { setCooldown(0); return undefined; }
+    if (!cooldownUntil) {
+      setCooldown(0);
+      return undefined;
+    }
 
     const tick = () => {
-      const left = Math.max(0, Math.ceil((cooldownUntil - Date.now()) / 1000));
+      const left = Math.max(
+        0,
+        Math.ceil((cooldownUntil - Date.now()) / 1000)
+      );
+
       setCooldown(left);
-      if (left === 0) setCooldownUntil(0);
+
+      /*
+        Only update the visible error when this is an actual OTP lock.
+
+        A normal successful OTP send also has a cooldown, but it should NOT
+        display the previous lock message.
+      */
+      if (lockError) {
+        const lockChannel =
+          lockError.detail?.details?.otpChannel;
+
+        if (left > 0 && lockChannel) {
+          const updatedError = formatOtpLockError(
+            lockError,
+            lockChannel,
+            left
+          );
+
+          setError(updatedError);
+        }
+
+        if (left === 0) {
+          setError(null);
+          setLockError(null);
+          setCooldownUntil(0);
+        }
+      }
+
+      if (left === 0) {
+        setCooldownUntil(0);
+      }
     };
 
     tick();
-    // Faster than one second on purpose: a quarter-second poll keeps the
-    // displayed number within a tick of the real remainder after the tab has
-    // been throttled, and it costs nothing — the work is one subtraction.
-    const id = setInterval(tick, 250);
-    return () => clearInterval(id);
-  }, [cooldownUntil]);
 
-  const send = useCallback(async (ch, value, { resend = false } = {}) => {
+    /*
+      250ms keeps the displayed value accurate even when a browser timer
+      has been delayed while the tab was backgrounded.
+    */
+    const id = setInterval(tick, 250);
+
+    return () => clearInterval(id);
+  }, [cooldownUntil, lockError, formatOtpLockError]);
+
+  /**
+   * Send or resend an OTP.
+   */
+  const send = useCallback(async (
+    ch,
+    value,
+    { resend = false } = {}
+  ) => {
     setSending(true);
     setError(null);
+    setLockError(null);
     setAttemptsLeft(null);
-    if (resend) { setCode(''); setCodeState('idle'); }
+
+    if (resend) {
+      setCode('');
+      setCodeState('idle');
+    }
+
     try {
       const fn = ch === 'phone'
-        ? (resend ? api.resendWhatsappOtp : api.sendWhatsappOtp)
-        : (resend ? api.resendEmailOtp : api.sendEmailOtp);
+        ? (
+            resend
+              ? api.resendWhatsappOtp
+              : api.sendWhatsappOtp
+          )
+        : (
+            resend
+              ? api.resendEmailOtp
+              : api.sendEmailOtp
+          );
+
       const { data } = await fn(value, purpose);
 
       setChannel(ch);
@@ -108,90 +334,256 @@ export function useOtpFlow({ purpose }) {
       setAccountExists(data.accountExists);
       setDevCode(data.devCode ?? '');
       setReviewNotice(data.reviewNotice ?? '');
-      startCooldown(data.resendAvailableInSeconds ?? 30);
+
+      /*
+        Successful send = normal resend cooldown.
+        Make sure there is no previous lock error left on screen.
+      */
+      setLockError(null);
+      setError(null);
+
+      startCooldown(
+        data.resendAvailableInSeconds ?? 30
+      );
+
       return data;
     } catch (err) {
-      setError(err);
-      // A throttled request tells us exactly how long to wait — use it rather
-      // than leaving the button live and inviting another refusal.
-      //
-      // Anything else (a network drop, a 500, an unreadable body) must NOT set
-      // a cooldown: a failure that sent no message has to leave the button
-      // pressable, or a flaky connection strands the user on a screen whose
-      // only action is disabled.
-      if (err.detail?.details?.retryAfterSeconds) startCooldown(err.detail.details.retryAfterSeconds);
+      // Signup: existing account means DO NOT send/retry OTP.
+      // Backend rejects this with 409 before OTP dispatch.
+      if (
+        purpose === 'signup' &&
+        err.detail?.code === 'ACCOUNT_ALREADY_EXISTS'
+      ) {
+        const message =
+          ch === 'phone'
+            ? 'An account already exists with this mobile number. Please log in instead.'
+            : 'An account already exists with this email. Please log in instead.';
+
+        const duplicateError = {
+          ...err,
+          message,
+          detail: {
+            ...err.detail,
+            code: ch === 'phone'
+              ? 'PHONE_ALREADY_REGISTERED'
+              : 'EMAIL_ALREADY_REGISTERED',
+          },
+        };
+
+        setLockError(null);
+        setError(duplicateError);
+        setAccountExists(true);
+
+        return {
+          accountExists: true,
+          channel: ch,
+          identifier: value,
+        };
+      }
+
+      const retryAfter =
+        Number(
+          err.detail?.details?.retryAfterSeconds
+        ) || 0;
+
+      /*
+        Every other send/resend failure (invalid number, cooldown, resend cap,
+        OTP lock, rate limit, network error) must be shown, not swallowed.
+        Previously this block computed `retryAfter` and then did nothing, so
+        `send` returned undefined and the page silently did nothing.
+      */
+      if (retryAfter > 0) {
+        const originalLockError = {
+          ...err,
+          detail: {
+            ...err.detail,
+            details: {
+              ...err.detail?.details,
+              otpChannel: ch,
+              retryAfterSeconds: retryAfter,
+            },
+          },
+        };
+
+        setLockError(originalLockError);
+        setError(formatOtpLockError(originalLockError, ch, retryAfter));
+        startCooldown(retryAfter);
+      } else {
+        setLockError(null);
+        setError(err);
+      }
+
       return null;
     } finally {
       setSending(false);
     }
-  }, [purpose, startCooldown]);
+  }, [
+    purpose,
+    startCooldown,
+    formatOtpLockError,
+  ]);
 
-  const verify = useCallback(async (value = code) => {
+  /**
+   * Verify the OTP.
+   */
+  const verify = useCallback(async (
+    value = code
+  ) => {
     setVerifying(true);
     setError(null);
+    setLockError(null);
+
     try {
-      const { data } = await api.verifyOtp(channel, identifier, value);
+      const { data } = await api.verifyOtp(
+        channel,
+        identifier,
+        value
+      );
+
       setCodeState('ok');
       setAttemptsLeft(null);
+
       return data;
     } catch (err) {
-      setError(err);
+      const retryAfter =
+        Number(
+          err.detail?.details?.retryAfterSeconds
+        ) || 0;
+
+      /*
+        A verification lock is also a real OTP lock, so use the same
+        countdown/error handling as send/resend.
+      */
+      if (retryAfter > 0) {
+        const originalLockError = {
+          ...err,
+          detail: {
+            ...err.detail,
+            details: {
+              ...err.detail?.details,
+              otpChannel: channel,
+              retryAfterSeconds: retryAfter,
+            },
+          },
+        };
+
+        const displayError = formatOtpLockError(
+          originalLockError,
+          channel,
+          retryAfter
+        );
+
+        setLockError(originalLockError);
+        setError(displayError);
+
+        startCooldown(retryAfter);
+      } else {
+        setLockError(null);
+        setError(err);
+      }
+
       setCodeState('error');
 
       const failure = err.detail?.code;
 
-      // "That code is not correct" carries how many tries are left. Showing it
-      // is the difference between a user retyping calmly and a user burning the
-      // last attempt on a guess.
-      setAttemptsLeft(err.detail?.details?.attemptsRemaining ?? null);
+      /*
+        "That code is not correct" carries how many tries are left.
+      */
+      setAttemptsLeft(
+        err.detail?.details?.attemptsRemaining ?? null
+      );
 
-      // An expired or exhausted code is not a typo — clear it so the user is not
-      // staring at six digits that can never work.
-      if (['OTP_EXPIRED', 'OTP_NOT_FOUND', 'OTP_TOO_MANY_ATTEMPTS', 'OTP_LOCKED'].includes(failure)) {
+      /*
+        An expired or exhausted code cannot work anymore.
+        Clear the six digits.
+      */
+      if (
+        [
+          'OTP_EXPIRED',
+          'OTP_NOT_FOUND',
+          'OTP_TOO_MANY_ATTEMPTS',
+          'OTP_LOCKED',
+        ].includes(failure)
+      ) {
         setCode('');
       }
 
-      /**
-       * A dead code with a live cooldown is the one state with no way out.
-       *
-       * The code has expired (five minutes) or the challenge is gone, so the
-       * only useful action is "send me another" — and that is precisely the
-       * button a leftover resend countdown disables. The send cooldown is
-       * shorter than the code's lifetime, so by the time a code can expire the
-       * server will accept a resend anyway; holding the button shut is the
-       * client being stricter than the API for no reason. Cleared, so the next
-       * screen the user sees has something they can press.
-       */
-      if (['OTP_EXPIRED', 'OTP_NOT_FOUND'].includes(failure)) startCooldown(0);
-
-      // A lockout says when it lifts. Honour it rather than offering a resend
-      // that is going to be refused.
-      if (err.detail?.details?.retryAfterSeconds) startCooldown(err.detail.details.retryAfterSeconds);
+      /*
+        Expired/missing OTP should immediately allow requesting a new one.
+      */
+      if (
+        ['OTP_EXPIRED', 'OTP_NOT_FOUND'].includes(failure)
+      ) {
+        startCooldown(0);
+      }
 
       return null;
     } finally {
       setVerifying(false);
     }
-  }, [channel, identifier, code, startCooldown]);
+  }, [
+    channel,
+    identifier,
+    code,
+    startCooldown,
+    formatOtpLockError,
+  ]);
 
+  /**
+   * Reset the complete OTP flow.
+   */
   const reset = useCallback(() => {
-    setChannel(null); setIdentifier(''); setSentTo(''); setDevCode(''); setReviewNotice('');
-    setCode(''); setAccountExists(null);
-    setCooldownUntil(0); setCooldown(0);
-    setError(null); setCodeState('idle'); setAttemptsLeft(null);
+    setChannel(null);
+    setIdentifier('');
+    setSentTo('');
+    setDevCode('');
+    setReviewNotice('');
+
+    setCode('');
+    setAccountExists(null);
+
+    setCooldownUntil(0);
+    setCooldown(0);
+
+    setError(null);
+    setLockError(null);
+
+    setCodeState('idle');
+    setAttemptsLeft(null);
   }, []);
 
-  // Typing again after a rejection clears the red state, so the boxes are not
-  // still shouting at a code the user has already started fixing.
+  /**
+   * Typing again after a rejection clears the red state, so the boxes are not
+   * still shouting at a code the user has already started fixing.
+   */
   const updateCode = useCallback((next) => {
     setCode(next);
-    setCodeState((s) => (s === 'error' ? 'idle' : s));
+    setCodeState((s) => (
+      s === 'error' ? 'idle' : s
+    ));
   }, []);
 
   return {
-    channel, identifier, sentTo, devCode, reviewNotice, code, accountExists,
-    cooldown, sending, verifying, error, codeState, attemptsLeft,
-    send, verify, reset, setCode: updateCode, setError, startCooldown,
+    channel,
+    identifier,
+    sentTo,
+    devCode,
+    reviewNotice,
+    code,
+    accountExists,
+    cooldown,
+    sending,
+    verifying,
+    error,
+    codeState,
+    attemptsLeft,
+
+    send,
+    verify,
+    reset,
+    setCode: updateCode,
+    setError,
+    startCooldown,
   };
 }
 
@@ -208,30 +600,37 @@ export function useAuthConfig() {
 
   useEffect(() => {
     let alive = true;
+
     api.authConfig()
       .then(({ data }) => {
         if (!alive) return;
+
         /*
           A 2xx that carries no payload is a failure, not a slow success.
 
           `setConfig(undefined)` leaves `config` falsy forever, and the screens
           that read it treat "no config yet" as "still loading" — so the sign-in
           page sits on its skeleton indefinitely, with no error, no retry and no
-          way to sign in. A misconfigured proxy answering /api/* with the SPA's
-          own index.html produces exactly this: HTTP 200, a body that is not the
-          expected JSON, and `data` undefined.
-
-          Treating it as an error is what turns a silent hang into a screen that
-          says what went wrong and offers a retry.
+          way to sign in.
         */
         if (!data || typeof data !== 'object') {
-          setError(new Error('The server did not return a usable sign-in configuration.'));
+          setError(
+            new Error(
+              'The server did not return a usable sign-in configuration.'
+            )
+          );
           return;
         }
+
         setConfig(data);
       })
-      .catch((err) => alive && setError(err));
-    return () => { alive = false; };
+      .catch((err) => {
+        if (alive) setError(err);
+      });
+
+    return () => {
+      alive = false;
+    };
   }, []);
 
   return { config, error };
@@ -240,10 +639,8 @@ export function useAuthConfig() {
 /**
  * Google, both ways.
  *
- * If Google Identity Services has loaded, the in-page flow is used — no page
- * navigation, no lost form state. Otherwise the redirect flow is used, which
- * needs no third-party script at all. Either way the token is verified on the
- * server; the browser never decides who signed in.
+ * The redirect flow is used because it does not depend on Google One Tap,
+ * third-party cookies, or FedCM behavior.
  */
 export function useGoogle({ intent, role }) {
   const [busy, setBusy] = useState(false);
@@ -251,34 +648,15 @@ export function useGoogle({ intent, role }) {
   /**
    * "Continue with Google" starts the server-side authorization-code flow.
    *
-   * It previously called `google.accounts.id.prompt()` — Google **One Tap** —
-   * and only fell back to this redirect when One Tap reported itself
-   * suppressed. That was the bug behind "Google stopped working after I added
-   * the real credentials", and it is worth spelling out because it is
-   * counter-intuitive:
-   *
-   *   - With no `GOOGLE_CLIENT_ID`, `clientId` was null, the One Tap branch was
-   *     skipped, and the redirect ran. Google sign-in worked.
-   *   - The moment a real client id was configured, the One Tap branch became
-   *     live — and One Tap is not a sign-in-button primitive. It is suppressed
-   *     when the user is not already signed into Google in that browser, when
-   *     third-party cookies are blocked (now Chrome's default), and after a
-   *     couple of dismissals ("exponential cooldown").
-   *   - The fallback was gated on `isNotDisplayed()` / `isSkippedMoment()`,
-   *     which are deprecated and absent under FedCM. With `?.()` they evaluate
-   *     to `undefined`, so the fallback never fired.
-   *
-   * Net effect: the button set `busy` and did nothing, with no error. Adding
-   * the credentials is what activated the broken path.
-   *
-   * The redirect flow has none of that variability: no third-party script, no
-   * cookie dependency, no FedCM surface, and the client secret stays on the
-   * server. It is also exactly the flow the backend already implements at
-   * `/auth/google/start` → Google → `/auth/google/callback`.
+   * The client secret stays on the server. The browser only navigates to the
+   * backend's Google start endpoint.
    */
   const start = useCallback(() => {
     setBusy(true);
-    window.location.href = api.googleStartUrl(intent, role);
+    window.location.href = api.googleStartUrl(
+      intent,
+      role
+    );
   }, [intent, role]);
 
   return { start, busy };

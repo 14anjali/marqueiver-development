@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import bcrypt from 'bcryptjs';
 import { catchAsync, ApiError } from '../../utils/apiError.js';
 import { ok, created } from '../../utils/respond.js';
 import { env } from '../../config/env.js';
@@ -103,7 +104,7 @@ function readVerification(token) {
 
 /* ──────────────────────────── step 1: send a code ──────────────────────────── */
 
-const purpose = z.enum(['signup', 'login']).default('login');
+const purpose = z.enum(['signup', 'login'])
 
 export const sendPhoneOtpSchema = z.object({
     phone: z.string().min(6).max(20),
@@ -116,48 +117,118 @@ export const sendPhoneOtpSchema = z.object({
  * The answer is returned so the UI can say "welcome back" or "let's get you set
  * up" on the very next screen instead of after verification.
  */
+
+
 export const requestPhoneOtp = catchAsync(async (req, res) => {
-    const { phone } = req.body;
-    if (!isValidPhone(phone)) throw new ApiError(400, 'INVALID_PHONE', 'Enter a valid mobile number.');
+  const { phone } = req.body;
 
-    let result;
-    try {
-        result = await sendPhoneOtp(phone, req.body.purpose);
-    } catch (err) { throw sendFailure(err); }
+  if (!isValidPhone(phone)) {
+    throw new ApiError(
+      400,
+      'INVALID_PHONE',
+      'Enter a valid mobile number.'
+    );
+  }
 
-    const identifier = normaliseIdentifier('phone', phone);
-    ok(res, {
-        channel: 'phone',
-        sentTo: maskPhone(identifier),
-        accountExists: await identifierTaken('phone', identifier),
-        expiresInSeconds: result.expiresInSeconds,
-        resendAvailableInSeconds: result.resendAvailableInSeconds,
-        ...(result.devCode ? { devCode: result.devCode } : {}),
-    });
+  const identifier = normaliseIdentifier('phone', phone);
+
+  // CHECK ACCOUNT FIRST
+  const accountExists = await identifierTaken('phone', identifier);
+
+  // SIGNUP + EXISTING ACCOUNT → STOP HERE
+  if (req.body.purpose === 'signup' && accountExists) {
+    throw new ApiError(
+      409,
+      'ACCOUNT_ALREADY_EXISTS',
+      'An account already exists with this mobile number. Please log in instead.'
+    );
+  }
+
+  // LOGIN + NON-EXISTING ACCOUNT
+  if (req.body.purpose === 'login' && !accountExists) {
+    throw new ApiError(
+      404,
+      'ACCOUNT_NOT_FOUND',
+      'No Marqueiver account found with this phone number. Please sign up first.'
+    );
+  }
+
+  // OTP IS SENT ONLY AFTER ALL CHECKS PASS
+  let result;
+
+  try {
+    result = await sendPhoneOtp(phone, req.body.purpose);
+  } catch (err) {
+    throw sendFailure(err);
+  }
+
+  ok(res, {
+    channel: 'phone',
+    sentTo: maskPhone(identifier),
+    accountExists,
+    expiresInSeconds: result.expiresInSeconds,
+    resendAvailableInSeconds: result.resendAvailableInSeconds,
+    ...(result.devCode ? { devCode: result.devCode } : {}),
+  });
 });
+
+
 
 export const sendEmailOtpSchema = z.object({
     email: z.string().min(3).max(200),
     purpose,
 });
 
+
 export const requestEmailOtp = catchAsync(async (req, res) => {
     const { email } = req.body;
-    if (!isValidEmail(email)) throw new ApiError(400, 'INVALID_EMAIL', 'Enter a valid email address.');
+
+    if (!isValidEmail(email)) {
+        throw new ApiError(
+            400,
+            'INVALID_EMAIL',
+            'Enter a valid email address.'
+        );
+    }
+
+    // Normalize email and check account before sending OTP
+    const identifier = normaliseIdentifier('email', email);
+    const accountExists = await identifierTaken('email', identifier);
+
+    // Login: account must already exist
+    if (req.body.purpose === 'login' && !accountExists) {
+        throw new ApiError(
+            404,
+            'ACCOUNT_NOT_FOUND',
+            'No Marqueiver account found with this email. Please sign up first.'
+        );
+    }
+
+    // Signup: account must not already exist
+    if (req.body.purpose === 'signup' && accountExists) {
+        throw new ApiError(
+            409,
+            'ACCOUNT_ALREADY_EXISTS',
+            'An account already exists with this email. Please log in instead.'
+        );
+    }
 
     let result;
+
     try {
         result = await sendEmailOtp(email, req.body.purpose);
-    } catch (err) { throw sendFailure(err); }
+    } catch (err) {
+        throw sendFailure(err);
+    }
 
-    const identifier = normaliseIdentifier('email', email);
     ok(res, {
         channel: 'email',
         sentTo: maskEmail(identifier),
-        accountExists: await identifierTaken('email', identifier),
+        accountExists,
         expiresInSeconds: result.expiresInSeconds,
         resendAvailableInSeconds: result.resendAvailableInSeconds,
         ...(result.devCode ? { devCode: result.devCode } : {}),
+
         /*
           Meta App Review only. A finished sentence, not the raw code in a field
           of its own — the client renders it and knows nothing else, so neither
@@ -168,6 +239,8 @@ export const requestEmailOtp = catchAsync(async (req, res) => {
         ...(result.reviewNotice ? { reviewNotice: result.reviewNotice } : {}),
     });
 });
+
+
 
 /* ─────────────────────── step 2: verify → verification token ────────────────── */
 
@@ -328,6 +401,110 @@ export const login = catchAsync(async (req, res) => {
     // verification Policy 13.1 requires.
     await linkIdentity(user, verification);
 
+    ok(res, await buildSession(user));
+});
+
+/* ──────────────────────────── admin password login ─────────────────────────── */
+
+/**
+ * Sign in an administrator with an email and a password.
+ *
+ * ── Why this is a route of its own ──────────────────────────────────────────
+ *
+ * Everybody else on Marqueiver signs in by proving an identity — a WhatsApp
+ * code, an email code, or Google — and exchanging that proof for a session.
+ * There is no password anywhere in that flow, and there must not be one: a
+ * password route reachable by a creator or a brand would be a second, weaker
+ * way into every account on the platform, and it would be weaker precisely
+ * because passwords are reused, phished and guessed in ways a one-time code is
+ * not.
+ *
+ * So this is separate, and it refuses any account that is not an admin. That
+ * refusal is the whole reason the route exists apart rather than as a branch
+ * inside `login` with a role check bolted on — a check inside a shared handler
+ * is one refactor away from being skipped.
+ *
+ * ── What is reused ──────────────────────────────────────────────────────────
+ *
+ * Everything after the credential is checked. `assertCanAuthenticate` applies
+ * the same Policy 12 enforcement ladder, `buildSession` issues the same JWT
+ * pair through the same `issueTokens`, and the response has the same shape as
+ * every other session. This adds a way to prove who you are; it does not add a
+ * second session system.
+ *
+ * ── Why every rejection reads the same ──────────────────────────────────────
+ *
+ * Unknown email, wrong password, not an admin, awaiting approval — one message
+ * for all of them. Distinct errors here would turn the endpoint into an oracle:
+ * "that address exists", "that address is an admin", "that admin is pending".
+ * Admin addresses are the most valuable thing an attacker could enumerate on
+ * this platform, so the endpoint answers nothing.
+ *
+ * The dummy hash comparison exists for the same reason. Returning early on an
+ * unknown email would make the failure measurably faster than a wrong password,
+ * and timing answers the question the message refuses to.
+ */
+export const adminLoginSchema = z.object({
+    email: z.string().trim().toLowerCase().min(3).max(200),
+    password: z.string().min(1).max(200),
+}).strict();
+
+/**
+ * A real bcrypt hash of a value nobody has. Compared against when no account is
+ * found so that the work done — and therefore the time taken — matches the
+ * wrong-password path.
+ */
+const DUMMY_HASH = '$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy';
+
+export const adminLogin = catchAsync(async (req, res) => {
+    const { email, password } = req.body;
+
+    const refuse = () => new ApiError(
+        401,
+        'ADMIN_LOGIN_FAILED',
+        'Those details do not match an admin account.',
+    );
+
+    const user = await User.findOne({ email, deletedAt: { $exists: false } });
+
+    if (!user) {
+        await bcrypt.compare(password, DUMMY_HASH);
+        throw refuse();
+    }
+
+    /*
+      Checked before the password, and reported identically afterwards. Doing it
+      in this order means a non-admin account's password is never even tested
+      here, which keeps this route incapable of authenticating one.
+    */
+    const isAdmin = user.role === 'admin';
+    const passwordOk = isAdmin
+        ? await user.checkPassword(password)
+        : (await bcrypt.compare(password, DUMMY_HASH), false);
+
+    if (!isAdmin || !passwordOk) throw refuse();
+
+    /*
+      A self-signed-up admin awaiting a super admin's approval is refused a
+      session, not merely refused the admin routes. `requireApprovedAdmin`
+      already blocks every `/admin` route, so letting them in would only produce
+      a signed-in account that can reach nothing.
+    */
+    if (user.adminApprovalStatus === 'pending' || user.adminApprovalStatus === 'rejected') {
+        throw refuse();
+    }
+
+    // Policy 12 — the same enforcement ladder as every other sign-in. This one
+    // does report its reason: the account is real, its holder knows the
+    // password, and "suspended" is something they need to be told.
+    assertCanAuthenticate(user);
+
+    /*
+      The level is read from the document that was just loaded. Nothing in the
+      request influences it — the schema is `.strict()` and carries only an email
+      and a password, so there is no field for a role to arrive in even by
+      accident.
+    */
     ok(res, await buildSession(user));
 });
 
@@ -646,6 +823,35 @@ export const authConfig = catchAsync(async (_req, res) => {
             resendCooldownSeconds: env.otp.resendCooldownSeconds,
             maxAttempts: env.otp.maxAttempts,
         },
+
+        /**
+         * ── Whether the Meta App Review login is actually live ──────────────
+         *
+         * Present only when something was configured, so a deployment that has
+         * never heard of it says nothing.
+         *
+         * This endpoint already exists to answer "why is my deployment not
+         * behaving" — it reports missing credentials and the sandbox-sender
+         * warning for exactly that reason. The review mode has the same failure
+         * shape and a worse symptom: when it is misconfigured the OTP screen
+         * looks completely normal, the reviewer is simply sent a code they
+         * cannot receive, and the only signal is a line in the boot log that
+         * nobody is watching. One GET turning that into an answer is worth more
+         * than the little it discloses.
+         *
+         * It discloses the STATE, never the secret: no address, no code. An
+         * observer learns that a fixed-code account exists somewhere and still
+         * has to know which address it is, and the code is behind the same
+         * five-attempt cap and fifteen-minute lockout as every other.
+         */
+        ...(env.metaReview.active || env.metaReview.misconfigured
+            ? {
+                metaReview: {
+                    active: env.metaReview.active,
+                    ...(env.metaReview.misconfigured ? { problem: env.metaReview.misconfigured } : {}),
+                },
+            }
+            : {}),
     });
 });
 

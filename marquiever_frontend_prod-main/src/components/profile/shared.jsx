@@ -213,25 +213,53 @@ export function ListField({ id, label, values, onChange, placeholder, hint }) {
  * object that was never stored. The user saw "Saved", and their avatar was a
  * broken image.
  */
-export async function uploadFile(file, getUrl) {
-  const { data: urls } = await getUrl(file.name, file.type);
-  if (!urls?.publicUrl) throw new Error('The server did not return an upload URL.');
 
-  // Mock storage serves the public URL immediately; a real provider needs the
-  // PUT first.
-  if (urls.uploadUrl && !urls.uploadUrl.includes('mock-storage')) {
-    const res = await fetch(urls.uploadUrl, {
-      method: 'PUT',
-      body: file,
-      headers: { 'Content-Type': file.type },
-    });
-    if (!res.ok) {
-      throw new Error(`The upload was refused by storage (${res.status}). Please try again.`);
-    }
+export async function uploadFile(file, getUrl) {
+  const response = await getUrl(file.name, file.type);
+
+  // Handle both wrapped and unwrapped API responses.
+  const urls = response?.data ?? response;
+
+  if (!urls?.uploadUrl) {
+    throw new Error('The server did not return an upload URL.');
   }
 
-  return urls.publicUrl;
+  // Keep mock storage behavior unchanged.
+  if (urls.uploadUrl.includes('mock-storage')) {
+    if (!urls.publicUrl) {
+      throw new Error('The server did not return a public URL.');
+    }
+    return urls.publicUrl;
+  }
+
+  if (!urls.uploadFields) {
+    throw new Error('The server did not return Cloudinary upload fields.');
+  }
+
+  const formData = new FormData();
+  formData.append('file', file);
+
+  Object.entries(urls.uploadFields).forEach(([key, value]) => {
+    formData.append(key, String(value));
+  });
+
+  const uploadResponse = await fetch(urls.uploadUrl, {
+    method: 'POST',
+    body: formData,
+  });
+
+  const result = await uploadResponse.json().catch(() => ({}));
+
+  if (!uploadResponse.ok || !result.secure_url) {
+    throw new Error(
+      result?.error?.message ||
+      `Cloudinary upload failed (${uploadResponse.status}).`
+    );
+  }
+
+  return result.secure_url;
 }
+
 
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 

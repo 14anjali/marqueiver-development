@@ -1,0 +1,111 @@
+/**
+ * The admin app's API client.
+ *
+ * Deliberately small, and deliberately not a copy of the public app's client.
+ * That one carries roughly a hundred product endpoints; this one needs three.
+ * A copy would be a hundred functions nobody calls, and a standing invitation
+ * to reach a creator-facing endpoint from an admin screen.
+ */
+
+const BASE = import.meta.env.VITE_API_URL || '';
+
+/**
+ * Storage keys are the admin app's own.
+ *
+ * The two apps are on different origins in production and on different ports in
+ * development, so their storage is already separate — a browser scopes
+ * `localStorage` by origin including the port. The distinct names are for the
+ * person reading devtools, so an admin session is never mistaken for a creator
+ * one while both are open on localhost.
+ */
+const ACCESS = 'mq_admin_access';
+const REFRESH = 'mq_admin_refresh';
+
+/*
+  A note on where these live, because it is an open decision rather than a
+  settled one: `localStorage` means any script running on this origin can read
+  them. The admin origin is a small surface — no user-generated content, no
+  third-party embeds, a handful of screens — but the loss is a finance admin's
+  session. Moving the refresh token to an httpOnly cookie is the safer option
+  and needs a backend change; it is recorded in the architecture note as a
+  decision to take before this goes live.
+*/
+export const store = {
+  get access() { try { return localStorage.getItem(ACCESS) || ''; } catch { return ''; } },
+  get refresh() { try { return localStorage.getItem(REFRESH) || ''; } catch { return ''; } },
+  save({ accessToken, refreshToken }) {
+    try {
+      if (accessToken) localStorage.setItem(ACCESS, accessToken);
+      if (refreshToken) localStorage.setItem(REFRESH, refreshToken);
+    } catch { /* private mode, or storage disabled — the session simply will not persist */ }
+  },
+  clear() {
+    try { [ACCESS, REFRESH].forEach((k) => localStorage.removeItem(k)); } catch { /* as above */ }
+  },
+};
+
+/** An error that carries the server's code, so callers can branch on it. */
+export class ApiError extends Error {
+  constructor(message, { code, status, details } = {}) {
+    super(message);
+    this.code = code;
+    this.status = status;
+    this.details = details;
+  }
+}
+
+async function request(path, { method = 'GET', body, auth = true } = {}) {
+  const headers = { 'Content-Type': 'application/json' };
+  if (auth && store.access) headers.Authorization = `Bearer ${store.access}`;
+
+  let res;
+  try {
+    res = await fetch(`${BASE}${path}`, {
+      method,
+      headers,
+      ...(body ? { body: JSON.stringify(body) } : {}),
+    });
+  } catch {
+    /*
+      A network failure is not a credential failure, and must never be shown as
+      one — "those details do not match" when the server is simply unreachable
+      sends an operator hunting for a password problem that does not exist.
+    */
+    throw new ApiError('Could not reach the server. Check your connection and try again.', {
+      code: 'NETWORK',
+    });
+  }
+
+  let payload = null;
+  try { payload = await res.json(); } catch { /* an empty or non-JSON body */ }
+
+  if (!res.ok || payload?.ok === false) {
+    const err = payload?.error ?? {};
+    throw new ApiError(err.message || 'Something went wrong. Please try again.', {
+      code: err.code,
+      status: res.status,
+      details: err.details,
+    });
+  }
+
+  return payload?.data ?? null;
+}
+
+export const api = {
+  /**
+   * The admin sign-in. Sends exactly an email and a password — there is no role
+   * field here and there is nowhere for one to go: the server's schema is
+   * strict and rejects anything else, and the level is read from the database.
+   */
+  adminLogin: (email, password) =>
+    request('/api/auth/admin/login', {
+      method: 'POST',
+      body: { email, password },
+      auth: false,
+    }),
+
+  /** Who the server says this session belongs to. The client asserts nothing. */
+  me: () => request('/api/auth/me'),
+
+  logout: () => request('/api/auth/logout', { method: 'POST' }),
+};

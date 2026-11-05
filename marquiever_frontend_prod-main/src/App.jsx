@@ -1,7 +1,8 @@
 import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
+import { useEffect } from 'react';
+
 import { AuthProvider, useAuth } from './lib/auth';
 import { ToastProvider, LoadingBlock } from './lib/ui-state';
-
 import LoginPage from './pages/auth/LoginPage';
 import SignupPage from './pages/auth/SignupPage';
 import GoogleCallback from './pages/auth/GoogleCallback';
@@ -125,10 +126,23 @@ function GuestOnly({ children }) {
   if (isAuthed) return <Navigate to={next?.path ?? '/dashboard'} replace />;
   return children;
 }
+function ScrollToTop() {
+  const { pathname } = useLocation();
 
+  useEffect(() => {
+    window.scrollTo({
+      top: 0,
+      left: 0,
+      behavior: 'instant',
+    });
+  }, [pathname]);
+
+  return null;
+}
 export default function App() {
   return (
     <BrowserRouter>
+     <ScrollToTop />
       <AuthProvider>
         <ToastProvider>
           <Routes>

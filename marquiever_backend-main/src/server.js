@@ -58,8 +58,11 @@ function reportMetaReviewMode() {
         return;
     }
     if (cfg.misconfigured) {
-        logger.warn(`   ⚠  META_REVIEW_MODE is on but inactive — ${cfg.misconfigured}.`);
-        logger.warn('      The review address will be sent a normal OTP it cannot receive. Fix the value or turn the mode off.');
+        logger.warn(`   ⚠  META REVIEW MODE IS CONFIGURED BUT INACTIVE — ${cfg.misconfigured}.`);
+        logger.warn('      The review address will be sent a normal OTP it cannot receive, and the');
+        logger.warn('      OTP screen will show no notice. Fix the value, or clear the variables to');
+        logger.warn('      silence this. Note that a value typed with quotes in a hosting dashboard');
+        logger.warn('      is stored WITH the quotes — they are stripped, but a stray one can remain.');
     }
 }
 

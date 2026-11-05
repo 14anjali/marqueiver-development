@@ -153,19 +153,20 @@ export default function RateCard({ profile, onSaved, commissionPct }) {
                           <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm text-muted pointer-events-none">
                             ₹
                           </span>
-                          <input
-                            id={`rate-price-${i}`}
-                            type="number"
-                            // A negative rate card is not a thing. The field
-                            // accepted one, and the row read "₹-500".
-                            min={0}
-                            step={500}
-                            inputMode="numeric"
-                            value={row.price}
-                            onChange={(e) => update(i, 'price', Math.max(0, Number(e.target.value) || 0))}
-                            className="w-full sm:w-40 rounded-xl2 border border-line bg-white pl-7 pr-3 py-2.5
-                                       text-sm tnum focus:border-brand-400 transition-colors focusable"
-                          />
+                      <input
+  id={`rate-price-${i}`}
+  type="number"
+  min={0}
+  step={500}
+  inputMode="numeric"
+  value={row.price === 0 ? '' : row.price}
+  onChange={(e) => {
+    const value = e.target.value;
+    update(i, 'price', value === '' ? 0 : Math.max(0, Number(value)));
+  }}
+  className="w-full sm:w-40 rounded-xl2 border border-line bg-white pl-7 pr-3 py-2.5
+             text-sm tnum focus:border-brand-400 transition-colors focusable"
+/>
                         </div>
 
                         <button

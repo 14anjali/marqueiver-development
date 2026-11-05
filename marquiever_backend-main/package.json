@@ -1,7 +1,7 @@
 {
   "name": "marqueiver-server",
   "version": "1.0.0",
-  "description": "Marqueiver backend (ES modules) \u2014 creator/brand marketplace with escrow deals",
+  "description": "Marqueiver backend (ES modules) — creator/brand marketplace with escrow deals",
   "type": "module",
   "main": "src/server.js",
   "engines": {
@@ -19,6 +19,7 @@
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",
+    "cloudinary": "^2.11.0",
     "compression": "^1.7.4",
     "cors": "^2.8.5",
     "dotenv": "^16.4.5",

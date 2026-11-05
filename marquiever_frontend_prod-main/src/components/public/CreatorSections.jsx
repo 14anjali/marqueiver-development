@@ -237,9 +237,22 @@ function SecurePayments() {
     <section className="liquid-stage liquid-stage--ink text-white">
       <div className="container-wide relative z-10 py-20 md:py-28">
         <Reveal className="max-w-3xl">
-          <RevealItem variants={fadeUp}>
-            <p className="eyebrow !text-brand-300">Secure payments</p>
-          </RevealItem>
+        <RevealItem variants={fadeUp}>
+  <div className="flex items-center gap-3">
+    <span
+      className="inline-flex h-9 w-9 items-center justify-center rounded-xl
+                 bg-white/10 border border-white/15
+                 shadow-[0_0_24px_rgba(168,85,247,0.25)]"
+      aria-hidden="true"
+    >
+      <Icons.ShieldCheck className="w-5 h-5 text-brand-300" />
+    </span>
+
+    <p className="eyebrow !text-brand-300 !mb-0">
+      Secure payments
+    </p>
+  </div>
+</RevealItem>
           <RevealItem variants={fadeUp}>
             <h2 className="display-section !text-white mt-3">
               Your work deserves secure payments.

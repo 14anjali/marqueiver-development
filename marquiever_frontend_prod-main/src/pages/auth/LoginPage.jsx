@@ -264,8 +264,10 @@ export default function LoginPage() {
                 onKeyDown={(e) => e.key === 'Enter' && startPhone()}
                 error={fieldError.phone}
               />
-              <button onClick={startPhone} disabled={otp.sending} className="auth-btn-primary">
-                {otp.sending ? <Spinner className="w-5 h-5" /> : 'Send code on WhatsApp'}
+              <button onClick={startPhone} disabled={otp.sending || otp.cooldown > 0} className="auth-btn-primary">
+                {otp.sending
+                  ? <Spinner className="w-5 h-5" />
+                  : otp.cooldown > 0 ? `Send code on WhatsApp in ${otp.cooldown}s` : 'Send code on WhatsApp'}
               </button>
             </div>
           </div>
@@ -287,8 +289,21 @@ export default function LoginPage() {
                 onKeyDown={(e) => e.key === 'Enter' && startEmail()}
                 error={fieldError.email}
               />
-              <button onClick={startEmail} disabled={otp.sending} className="auth-btn-primary">
-                {otp.sending ? <Spinner className="w-5 h-5" /> : 'Send code'}
+              {/*
+                The cooldown is a live number, so the button carries it.
+
+                It used to be disabled only while a request was in flight, which
+                left it fully pressable during the server's resend cooldown —
+                and every press returned the same fixed refusal sentence, which
+                does not tick down. The screen looked frozen: an error reading
+                "wait 10s" that never changed, over a button that did nothing.
+                `otp.cooldown` was already being tracked and already ticking;
+                nothing here was reading it.
+              */}
+              <button onClick={startEmail} disabled={otp.sending || otp.cooldown > 0} className="auth-btn-primary">
+                {otp.sending
+                  ? <Spinner className="w-5 h-5" />
+                  : otp.cooldown > 0 ? `Send code in ${otp.cooldown}s` : 'Send code'}
               </button>
             </div>
           </div>

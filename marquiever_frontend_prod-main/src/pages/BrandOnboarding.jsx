@@ -1,61 +1,16 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
+
 import { Logo } from '../components/ui';
 import { Check, X } from '../components/icons';
-import { Skeleton, SkeletonText, Steps, SuccessMark } from '../components/feedback';
+import { Skeleton, SuccessMark } from '../components/feedback';
 import { Spinner, useToast, ErrorBlock } from '../lib/ui-state';
-import { rise, stagger, withReducedMotion, usePrefersReducedMotion } from '../lib/motion';
+import { rise, withReducedMotion, usePrefersReducedMotion } from '../lib/motion';
+import { ContactVerify } from '../components/auth/ContactVerify';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
 
-/**
- * Brand onboarding.
- *
- * What a brand has to give up before it can search creators: who the company is,
- * how to reach it, and what it sells. Nothing else — a brand does not need a
- * connected social account, so unlike creator onboarding this is one step.
- *
- * ── What this pass fixed ────────────────────────────────────────────────────
- *
- * The previous version had four defects, and two of them were not cosmetic.
- *
- *  1. **It saved a `blob:` URL as the company logo.** When the presigned-upload
- *     call failed it fell back to `URL.createObjectURL(file)` and put that in
- *     `form.logo` — and `finish()` sends `form.logo` straight to
- *     `PATCH /users/me/brand`. A `blob:` URL is valid only inside the tab that
- *     created it, so the brand's logo was persisted as a string that is dead the
- *     moment the page closes, and every creator who ever looked at that brand
- *     got a broken image. The toast said "(local preview)", which described the
- *     intent and not the behaviour. A failed upload is now a failed upload: the
- *     preview is held separately from the value that is saved, and only a real
- *     `publicUrl` is ever sent.
- *  2. **It re-asked for everything signup already had.** The company name is
- *     collected at signup and `GET /users/me/onboarding` returns it, along with
- *     the city, and which of email/phone is already verified. This page asked
- *     for all of them again and overwrote the answers with whatever was typed
- *     the second time. It now prefills from the server and only asks for the
- *     contact channel signup did *not* verify — the same rule creator
- *     onboarding follows.
- *  3. **`grid grid-cols-2` with no breakpoint.** Three rows of paired fields
- *     stayed two-up at 320px, so every label wrapped and the inputs were about
- *     130px wide. This is a form people fill in on a phone.
- *  4. **No label was associated with its input.** `<label>` with no `htmlFor`
- *     and `<input>` with no `id` is a label in appearance only: tapping it does
- *     not focus the field and a screen reader announces an unlabelled textbox.
- *
- * It also had no loading state, no error state, and no way back from a failure
- * except a toast that disappears.
- */
-
-/**
- * Business categories.
- *
- * `BrandProfile.industry` is a free-string field server-side, so this list is
- * the UI's own vocabulary rather than an enum being mirrored. Kept alphabetical
- * after the "most common first" pair, and with an explicit "Other" so a brand
- * that does not fit is not forced to misfile itself.
- */
 const CATEGORIES = [
   'Beauty & Personal Care', 'Fashion', 'Food & Beverage', 'Fitness',
   'Technology', 'Travel', 'Finance', 'Sportswear', 'Home & Living',
@@ -63,6 +18,7 @@ const CATEGORIES = [
 ];
 
 const ABOUT_MAX = 600;
+const LOGO_MAX_MB = 2;
 
 export default function BrandOnboarding() {
   const nav = useNavigate();
@@ -75,44 +31,41 @@ export default function BrandOnboarding() {
   const [nonce, setNonce] = useState(0);
 
   const [form, setForm] = useState({
-    companyName: '', contactPerson: '', contact: '',
+    companyName: '', contactPerson: '',
     industry: '', city: '', about: '', website: '',
   });
 
-  /**
-   * The logo is two values, not one.
-   *
-   * `logoUrl` is what gets saved and must be a URL the server handed back.
-   * `preview` is a local object URL used only to draw the thumbnail. Collapsing
-   * them into one field is what put a `blob:` URL in the database.
-   */
   const [logoUrl, setLogoUrl] = useState('');
   const [preview, setPreview] = useState('');
   const [uploading, setUploading] = useState(false);
   const [uploadFailed, setUploadFailed] = useState(false);
-
   const [busy, setBusy] = useState(false);
   const [saveError, setSaveError] = useState(null);
   const [done, setDone] = useState(false);
+  const [verifiedContact, setVerifiedContact] = useState(null);
 
-  const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
+  const set = (key, value) => setForm((c) => ({ ...c, [key]: value }));
 
-  /* ── what the server already knows ───────────────────────────────────────── */
+  /* ---------------------------- Load state ---------------------------- */
 
-  const load = useCallback(async () => {
-    setLoadError(null);
-    setState(null);
+  const load = useCallback(async ({ silent = false } = {}) => {
+    if (!silent) {
+      setLoadError(null);
+      setState(null);
+    }
     try {
       const { data } = await api.onboardingState();
-      if (data.onboardingComplete) { nav('/dashboard', { replace: true }); return; }
+      if (data.onboardingComplete) {
+        nav('/dashboard', { replace: true });
+        return;
+      }
       setState(data);
-      setForm((f) => ({
-        ...f,
-        // The server returns the brand's name under `displayName` (it coalesces
-        // displayName and companyName), so that is the field to read.
-        companyName: f.companyName || data.known.displayName || '',
-        city: f.city || data.known.city || '',
-        about: f.about || data.known.bio || '',
+      setForm((c) => ({
+        ...c,
+        companyName: c.companyName || data.known.displayName || '',
+        city: c.city || data.known.city || '',
+        about: c.about || data.known.bio || '',
+        website: c.website || data.known.website || '',
       }));
       setLogoUrl((v) => v || data.known.avatarUrl || '');
     } catch (err) {
@@ -122,20 +75,10 @@ export default function BrandOnboarding() {
 
   useEffect(() => { load(); }, [load, nonce]);
 
-  /**
-   * Object URLs are a real allocation and have to be released, but releasing
-   * them by hand at the call site revokes the URL that is still on screen for
-   * the frame before React re-renders — which flashes a broken image. The
-   * effect cleanup runs with the *previous* value after the new one has
-   * rendered, which is exactly the right moment.
-   */
   useEffect(() => () => { if (preview) URL.revokeObjectURL(preview); }, [preview]);
 
-  /**
-   * Which contact detail is still worth asking for — precisely the one signup
-   * did not verify. A brand that signed up with email is asked for a phone; one
-   * that signed up on WhatsApp is asked for an email. Neither is asked twice.
-   */
+  /* ---------------------------- Validation ---------------------------- */
+
   const asking = useMemo(() => {
     if (!state) return null;
     if (state.needs.phone) return 'phone';
@@ -143,19 +86,19 @@ export default function BrandOnboarding() {
     return null;
   }, [state]);
 
-  const contactValid = useMemo(() => {
-    if (!asking) return true;
-    if (!form.contact.trim()) return false;
-    return asking === 'phone'
-      ? form.contact.replace(/\D/g, '').length >= 10
-      : /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(form.contact);
-  }, [asking, form.contact]);
+  const contactOk = !asking;
 
-  const websiteValid = !form.website.trim() || /^https?:\/\/.+\..+/.test(form.website.trim());
-  const canSubmit = form.companyName.trim().length >= 2 && Boolean(form.industry)
-    && contactValid && websiteValid && !busy;
+  const websiteValid =
+    !form.website.trim() || /^https?:\/\/.+\..+/.test(form.website.trim());
 
-  /* ── logo ────────────────────────────────────────────────────────────────── */
+  const canSubmit =
+    form.companyName.trim().length >= 2 &&
+    Boolean(form.industry) &&
+    contactOk &&
+    websiteValid &&
+    !busy;
+
+  /* ---------------------------- Logo upload --------------------------- */
 
   async function onLogoPick(e) {
     const file = e.target.files?.[0];
@@ -165,8 +108,8 @@ export default function BrandOnboarding() {
       toast.push('That file is not an image', 'error');
       return;
     }
-    if (file.size > 4 * 1024 * 1024) {
-      toast.push('Logos need to be under 4 MB', 'error');
+    if (file.size > LOGO_MAX_MB * 1024 * 1024) {
+      toast.push(`Logos need to be under ${LOGO_MAX_MB} MB`, 'error');
       return;
     }
 
@@ -180,13 +123,6 @@ export default function BrandOnboarding() {
       setLogoUrl(data.publicUrl);
       toast.push('Logo attached', 'success');
     } catch {
-      /*
-        The old code put the object URL into the saved value here. It never
-        works: a `blob:` URL resolves only in the tab that minted it, so the
-        brand's logo would be broken for every creator and for the brand itself
-        on the next page load. The thumbnail stays as a preview; nothing is
-        saved, and the failure is stated rather than dressed up as success.
-      */
       setLogoUrl('');
       setUploadFailed(true);
       toast.push('We could not upload that logo — you can add one later from Profile', 'error');
@@ -202,7 +138,7 @@ export default function BrandOnboarding() {
     setUploadFailed(false);
   }
 
-  /* ── finish ──────────────────────────────────────────────────────────────── */
+  /* ---------------------------- Submit -------------------------------- */
 
   async function finish() {
     if (!canSubmit) return;
@@ -214,18 +150,12 @@ export default function BrandOnboarding() {
         industry: form.industry,
         about: form.about.trim() || undefined,
         website: form.website.trim() || undefined,
-        // Only ever a URL the server gave us.
         logo: logoUrl || undefined,
         contactPerson: form.contactPerson.trim() || undefined,
-        ...(asking === 'email' ? { contactEmail: form.contact.trim() } : {}),
-        ...(asking === 'phone' ? { contactPhone: form.contact.trim() } : {}),
         location: { city: form.city.trim(), country: 'India' },
       });
       await api.completeOnboarding();
       await refresh();
-
-      // A beat on the confirmation, then through. Finishing onboarding is the
-      // moment the product opens up; it earns the one tick.
       setDone(true);
       setTimeout(() => nav('/dashboard', { replace: true }), 900);
     } catch (err) {
@@ -234,281 +164,465 @@ export default function BrandOnboarding() {
     }
   }
 
-  /* ── render ──────────────────────────────────────────────────────────────── */
+  /* ---------------------------- Card body ----------------------------- */
 
-  return (
-    <div className="min-h-screen bg-bg">
-      <div className="max-w-xl mx-auto px-4 sm:px-6 py-8 sm:py-10">
-        <div className="mb-7"><Logo /></div>
+  const fade = withReducedMotion(rise, reduced);
+  const hasLogo = Boolean(preview || logoUrl);
 
-        {done ? (
-          <motion.div
-            variants={withReducedMotion(rise, reduced)}
-            initial="hidden"
-            animate="visible"
-            className="card-edge p-8 sm:p-10 text-center"
-            role="status"
-            aria-live="polite"
-          >
-            <SuccessMark className="w-14 h-14 mx-auto" />
-            <h2 className="font-display font-extrabold text-xl text-ink mt-5">
-              {form.companyName} is set up
-            </h2>
-            <p className="text-sm text-muted mt-2">Taking you to your dashboard.</p>
-          </motion.div>
-        ) : loadError ? (
-          <ErrorBlock error={loadError} onRetry={() => setNonce((n) => n + 1)} />
-        ) : !state ? (
-          <div className="card-edge p-6" aria-busy="true" aria-live="polite" aria-label="Loading your details">
-            <Skeleton className="h-6 w-48 rounded-lg" />
-            <div className="flex items-center gap-4 mt-6">
-              <Skeleton className="w-16 h-16 rounded-xl2" />
-              <div className="flex-1">
-                <Skeleton className="h-4 w-32 rounded" />
-                <Skeleton className="h-3 w-40 rounded mt-2" />
-              </div>
-            </div>
-            <SkeletonText lines={2} className="mt-6" />
-            {[0, 1, 2, 3].map((i) => (
-              <div key={i} className="mt-5">
-                <Skeleton className="h-3 w-28 rounded" />
-                <Skeleton className="h-10 w-full rounded-lg mt-2" />
-              </div>
-            ))}
+  let body;
+
+  if (done) {
+    body = (
+      <div className="py-10 text-center" role="status" aria-live="polite">
+        <SuccessMark className="w-14 h-14 mx-auto" />
+        <h2 className="font-display font-extrabold text-xl text-ink mt-5">
+          {form.companyName} is set up
+        </h2>
+        <p className="text-sm text-muted mt-2">Taking you to your dashboard.</p>
+      </div>
+    );
+  } else if (loadError) {
+    body = <ErrorBlock error={loadError} onRetry={() => setNonce((n) => n + 1)} />;
+  } else if (!state) {
+    body = (
+      <div aria-busy="true" aria-live="polite" aria-label="Loading your details">
+        <Skeleton className="h-1.5 w-full rounded" />
+        <Skeleton className="h-6 w-44 rounded-lg mt-6" />
+        <Skeleton className="h-16 w-full rounded-xl mt-5" />
+        {[0, 1, 2, 3].map((i) => (
+          <div key={i} className="mt-4">
+            <Skeleton className="h-3 w-24 rounded" />
+            <Skeleton className="h-9 w-full rounded-lg mt-2" />
           </div>
-        ) : (
-          <motion.div
-            variants={withReducedMotion(rise, reduced)}
-            initial="hidden"
-            animate="visible"
-            className="card-edge p-5 sm:p-7"
+        ))}
+      </div>
+    );
+  } else {
+    body = (
+      <>
+        {/* Progress */}
+        <div>
+          <div className="h-[3px] w-full rounded-full bg-violet-100 overflow-hidden">
+            <div className="h-full w-[55%] rounded-full bg-gradient-to-r from-violet-600 to-pink-500" />
+          </div>
+          <div className="mt-1.5 flex items-center justify-between text-[11px] text-muted">
+            <span>Your business</span>
+            <span>1 of 1</span>
+          </div>
+        </div>
+
+        <h1 className="mt-3 font-display font-extrabold text-xl text-ink leading-tight">
+          Set up your brand
+        </h1>
+        <p className="mt-1 text-[12.5px] text-muted leading-snug">
+          This is what creators see when a brief arrives from you. You can change any
+          of it later from your profile.
+        </p>
+
+        {saveError && (
+          <div className="mt-3">
+            <ErrorBlock error={saveError} onRetry={finish} />
+          </div>
+        )}
+
+        <div className="mt-3 space-y-2.5">
+          {/* Logo */}
+          <div
+            className={`flex items-center gap-3 rounded-xl border p-2 ${
+              uploadFailed ? 'border-rose-300' : 'border-line'
+            }`}
           >
-            {/*
-              One step, said out loud. A brand does not need a connected social
-              account, so this is the whole of onboarding — and telling someone
-              that up front is worth more than hiding it.
-            */}
-            <Steps steps={['Your business', 'Start hiring']} current={0} className="mb-6" />
+            <label
+              htmlFor="brand-logo"
+              className="relative w-12 h-12 shrink-0 rounded-lg border border-dashed border-line bg-slate-50 hover:border-brand-400 grid place-items-center cursor-pointer overflow-hidden transition-colors focusable"
+            >
+              {hasLogo ? (
+                <img src={preview || logoUrl} alt="" className="w-full h-full object-cover" />
+              ) : (
+                <ImageIcon className="w-5 h-5 text-slate-400" />
+              )}
+              {uploading && (
+                <span className="absolute inset-0 grid place-items-center bg-white/70">
+                  <Spinner className="w-5 h-5 text-brand-600" />
+                </span>
+              )}
+              <input
+                id="brand-logo"
+                type="file"
+                accept="image/*"
+                className="sr-only"
+                onChange={onLogoPick}
+                disabled={uploading}
+              />
+            </label>
 
-            <h1 className="font-display font-extrabold text-xl sm:text-2xl text-ink">
-              Set up your brand
-            </h1>
-            <p className="text-sm text-muted mt-1.5 leading-relaxed">
-              This is what creators see when a brief arrives from you. You can change any of it
-              later from your profile.
-            </p>
+            <div className="min-w-0">
+              <p className="text-[13px] font-semibold text-ink">Company logo</p>
+              {uploadFailed ? (
+                <p className="text-[11px] text-rose-600 leading-snug">
+                  Upload did not complete. You can add a logo later from Profile.
+                </p>
+              ) : logoUrl ? (
+                <p className="text-[11px] text-jade-600 inline-flex items-center gap-1">
+                  <Check className="w-3 h-3" /> Uploaded
+                </p>
+              ) : (
+                <>
+                  <p className="text-[11px] text-muted">Upload a logo</p>
+                  <p className="text-[10px] text-slate-400">
+                    PNG, JPG or SVG (max {LOGO_MAX_MB}MB)
+                  </p>
+                </>
+              )}
+              {hasLogo && (
+                <button
+                  type="button"
+                  onClick={clearLogo}
+                  className="text-[11px] text-muted hover:text-ink inline-flex items-center gap-1 focusable"
+                >
+                  <X className="w-3 h-3" /> Remove
+                </button>
+              )}
+            </div>
+          </div>
 
-            {saveError && (
-              <div className="mt-5">
-                <ErrorBlock error={saveError} onRetry={finish} />
+          <TextField
+            id="brand-name"
+            label="Company name"
+            required
+            value={form.companyName}
+            onChange={(v) => set('companyName', v)}
+            placeholder="Your Company Name"
+            autoComplete="organization"
+            hint={
+              state.known.displayName
+                ? 'From your signup — edit it if it should read differently.'
+                : undefined
+            }
+          />
+
+          <div className="grid grid-cols-2 gap-3">
+            <SelectField
+              id="brand-industry"
+              label="Business category"
+              required
+              value={form.industry}
+              onChange={(v) => set('industry', v)}
+              options={CATEGORIES}
+              placeholder="Choose one"
+            />
+            <TextField
+              id="brand-city"
+              label="City"
+              value={form.city}
+              onChange={(v) => set('city', v)}
+              placeholder="e.g. Mumbai"
+              autoComplete="address-level2"
+            />
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <TextField
+              id="brand-contact-person"
+              label="Contact person"
+              value={form.contactPerson}
+              onChange={(v) => set('contactPerson', v)}
+              placeholder="Who creators will hear from"
+              autoComplete="name"
+            />
+
+            {asking ? (
+              <ContactVerify
+                compact
+                channel={asking}
+                onVerified={async (value) => {
+                  setVerifiedContact({ channel: asking, value });
+                  await load({ silent: true });
+                  toast.push(
+                    asking === 'phone' ? 'Mobile number verified' : 'Email address verified',
+                    'success',
+                  );
+                }}
+              />
+            ) : (
+              <div>
+                <label
+                  htmlFor="brand-contact-verified"
+                  className="field-label !text-[12px] !leading-4 font-semibold"
+                >
+                  {verifiedContact
+                    ? verifiedContact.channel === 'phone' ? 'Mobile number' : 'Email address'
+                    : state.known.email ? 'Email address' : 'Mobile number'}
+                </label>
+                <div className="mt-1 relative">
+                  <input
+                    id="brand-contact-verified"
+                    readOnly
+                    value={verifiedContact?.value || state.known.email || state.known.phone || ''}
+                    className={`${inputBase} !h-9 !py-0 !pr-9 border-line bg-slate-50`}
+                  />
+                  <Check className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-jade-600" />
+                </div>
+                <p className="text-[11px] text-jade-600 mt-1">Verified</p>
               </div>
             )}
+          </div>
 
-            <motion.div
-              variants={withReducedMotion(stagger, reduced)}
-              initial="hidden"
-              animate="visible"
-              className="mt-6 space-y-5"
-            >
-              {/* ── logo ── */}
-              <motion.div variants={withReducedMotion(rise, reduced)} className="flex items-center gap-4">
-                <label
-                  htmlFor="brand-logo"
-                  className={`w-16 h-16 rounded-xl2 border-2 border-dashed flex items-center justify-center
-                              cursor-pointer overflow-hidden shrink-0 relative transition-colors focusable
-                              ${uploadFailed ? 'border-rose-300' : 'border-line hover:border-brand-400'}`}
-                >
-                  {preview || logoUrl ? (
-                    <img src={preview || logoUrl} alt="" className="w-full h-full object-cover" />
-                  ) : (
-                    <span className="text-2xl text-muted leading-none">+</span>
-                  )}
-                  {uploading && (
-                    <span className="absolute inset-0 grid place-items-center bg-white/70">
-                      <Spinner className="w-5 h-5 text-brand-600" />
-                    </span>
-                  )}
-                  <input
-                    id="brand-logo"
-                    type="file"
-                    accept="image/*"
-                    className="sr-only"
-                    onChange={onLogoPick}
-                    disabled={uploading}
-                  />
-                </label>
+          <TextField
+            id="brand-website"
+            label="Website"
+            type="url"
+            inputMode="url"
+            autoComplete="url"
+            icon={<LinkIcon className="w-4 h-4" />}
+            value={form.website}
+            onChange={(v) => set('website', v)}
+            placeholder="https://your-website.com"
+            error={
+              form.website && !websiteValid ? 'Include the https:// prefix.' : undefined
+            }
+            hint="Optional — it helps creators recognise you."
+          />
 
-                <div className="min-w-0">
-                  <p className="text-sm font-medium text-ink">Company logo</p>
-                  {uploadFailed ? (
-                    <p className="text-xs text-rose-600 mt-0.5 leading-relaxed">
-                      That upload did not complete, so no logo will be saved. You can add one
-                      later from Profile.
-                    </p>
-                  ) : logoUrl ? (
-                    <p className="text-xs text-jade-600 mt-0.5 inline-flex items-center gap-1">
-                      <Check className="w-3.5 h-3.5" /> Uploaded
-                    </p>
-                  ) : (
-                    <p className="text-xs text-muted mt-0.5">PNG or JPG, under 4 MB. Optional.</p>
-                  )}
+          <TextField
+            id="brand-about"
+            label="What your brand does"
+            textarea
+            maxLength={ABOUT_MAX}
+            value={form.about}
+            onChange={(v) => set('about', v)}
+            placeholder="A couple of sentences a creator can read before deciding whether to work with you."
+            hint={`Optional. ${ABOUT_MAX - form.about.length} characters left.`}
+          />
 
-                  {(preview || logoUrl) && (
-                    <button
-                      type="button"
-                      onClick={clearLogo}
-                      className="text-xs text-muted hover:text-ink mt-1 inline-flex items-center gap-1 focusable"
-                    >
-                      <X className="w-3 h-3" /> Remove
-                    </button>
-                  )}
-                </div>
-              </motion.div>
+          <motion.button
+            whileTap={reduced || !canSubmit ? undefined : { scale: 0.99 }}
+            onClick={finish}
+            disabled={!canSubmit}
+            className="btn-brand w-full justify-center py-2.5 text-sm"
+          >
+            {busy ? (
+              <>
+                <Spinner className="w-4 h-4" />
+                Setting up your account…
+              </>
+            ) : (
+              'Finish and start hiring →'
+            )}
+          </motion.button>
+        </div>
+      </>
+    );
+  }
 
-              <motion.div variants={withReducedMotion(rise, reduced)}>
-                <TextField
-                  id="brand-name"
-                  label="Company name"
-                  required
-                  value={form.companyName}
-                  onChange={(v) => set('companyName', v)}
-                  placeholder="e.g. Mamaearth"
-                  autoComplete="organization"
-                  hint={state.known.displayName
-                    ? 'From your signup — edit it if it should read differently.'
-                    : undefined}
-                />
-              </motion.div>
+  /* ---------------------------- Render -------------------------------- */
 
-              {/* Pairs stack below `sm`. They used to stay two-up at every width. */}
-              <motion.div
-                variants={withReducedMotion(rise, reduced)}
-                className="grid grid-cols-1 sm:grid-cols-2 gap-4"
-              >
-                <SelectField
-                  id="brand-industry"
-                  label="Business category"
-                  required
-                  value={form.industry}
-                  onChange={(v) => set('industry', v)}
-                  options={CATEGORIES}
-                  placeholder="Choose one"
-                />
-                <TextField
-                  id="brand-city"
-                  label="City"
-                  value={form.city}
-                  onChange={(v) => set('city', v)}
-                  placeholder="e.g. Mumbai"
-                  autoComplete="address-level2"
-                />
-              </motion.div>
+  return (
+    <div
+      className="relative min-h-screen lg:h-screen lg:overflow-hidden bg-cover bg-center bg-no-repeat"
+      style={{ backgroundImage: "url('/images/brand-onboarding.png')" }}
+    >
+      {/* soft overlay over the full-page background */}
+      <div className="absolute inset-0 bg-white/20 pointer-events-none" />
 
-              <motion.div
-                variants={withReducedMotion(rise, reduced)}
-                className="grid grid-cols-1 sm:grid-cols-2 gap-4"
-              >
-                <TextField
-                  id="brand-contact-person"
-                  label="Contact person"
-                  value={form.contactPerson}
-                  onChange={(v) => set('contactPerson', v)}
-                  placeholder="Who creators will hear from"
-                  autoComplete="name"
-                />
+      <div className="relative z-10 grid min-h-screen lg:h-screen lg:grid-cols-2">
+      {/* LEFT — marketing content over the full-page background */}
+      <aside className="hidden lg:flex flex-col justify-between pl-12 xl:pl-20 pr-6 py-9">
+        <Logo />
 
-                {/*
-                  Only the channel signup did not verify. Asking for both means
-                  asking for one the account already holds and has confirmed.
-                */}
-                {asking ? (
-                  <TextField
-                    id="brand-contact"
-                    label={asking === 'phone' ? 'Contact phone' : 'Contact email'}
-                    required
-                    type={asking === 'phone' ? 'tel' : 'email'}
-                    inputMode={asking === 'phone' ? 'tel' : 'email'}
-                    autoComplete={asking === 'phone' ? 'tel' : 'email'}
-                    value={form.contact}
-                    onChange={(v) => set('contact', v)}
-                    placeholder={asking === 'phone' ? '+91 90000 00000' : 'brand@company.com'}
-                    error={form.contact && !contactValid
-                      ? (asking === 'phone' ? 'Enter a valid mobile number.' : 'Enter a valid email address.')
-                      : undefined}
-                  />
-                ) : (
-                  <div>
-                    <span className="field-label">Contact</span>
-                    <p className="mt-2 text-sm text-ink flex items-center gap-1.5">
-                      <Check className="w-4 h-4 text-jade-600" />
-                      {state.known.email || state.known.phone}
-                    </p>
-                    <p className="text-xs text-muted mt-1">Verified at signup.</p>
-                  </div>
-                )}
-              </motion.div>
+        <div className="max-w-[440px]">
+          <h2 className="font-display font-extrabold text-4xl xl:text-[52px] leading-[1.06] text-ink">
+            Your brand.
+            <br />
+            The right creators.
+            <br />
+            <span className="bg-gradient-to-r from-violet-600 via-fuchsia-500 to-pink-500 bg-clip-text text-transparent">
+              Real growth.
+            </span>
+          </h2>
 
-              <motion.div variants={withReducedMotion(rise, reduced)}>
-                <TextField
-                  id="brand-website"
-                  label="Website"
-                  type="url"
-                  inputMode="url"
-                  autoComplete="url"
-                  value={form.website}
-                  onChange={(v) => set('website', v)}
-                  placeholder="https://"
-                  error={form.website && !websiteValid ? 'Include the https:// prefix.' : undefined}
-                  hint="Optional — it helps creators recognise you."
-                />
-              </motion.div>
+          <p className="mt-4 text-sm xl:text-base leading-relaxed text-muted max-w-sm">
+            Collaborate with creators, run campaigns and scale your brand — all in one
+            place.
+          </p>
 
-              <motion.div variants={withReducedMotion(rise, reduced)}>
-                <TextField
-                  id="brand-about"
-                  label="What your brand does"
-                  textarea
-                  maxLength={ABOUT_MAX}
-                  value={form.about}
-                  onChange={(v) => set('about', v)}
-                  placeholder="A couple of sentences a creator can read before deciding whether to work with you."
-                  hint={`Optional. ${ABOUT_MAX - form.about.length} characters left.`}
-                />
-              </motion.div>
+          <div className="mt-7 space-y-4">
+            <BrandFeature
+              tone="violet"
+              icon="users"
+              title="Find the right creators"
+              description="From nano to top creators across niches."
+            />
+            <BrandFeature
+              tone="pink"
+              icon="zap"
+              title="Run campaigns easily"
+              description="Manage, track and collaborate in one place."
+            />
+            <BrandFeature
+              tone="orange"
+              icon="chart"
+              title="Grow your brand"
+              description="Real reach. Real results."
+            />
+          </div>
+        </div>
 
-              <motion.button
-                variants={withReducedMotion(rise, reduced)}
-                whileTap={reduced || !canSubmit ? undefined : { scale: 0.99 }}
-                onClick={finish}
-                disabled={!canSubmit}
-                className="btn-brand w-full justify-center py-3"
-              >
-                {busy
-                  ? <><Spinner className="w-5 h-5" /> Setting up your account…</>
-                  : 'Finish and start hiring'}
-              </motion.button>
-            </motion.div>
-          </motion.div>
-        )}
+        <div className="flex items-center gap-3 text-brand-500">
+          <BrandWaveIcon />
+          <p className="text-xs text-muted font-medium">
+            Creators. Brands. Bigger Possibilities.
+          </p>
+        </div>
+      </aside>
+
+      {/* RIGHT — form (scrolls only if the screen is very short) */}
+
+<main className="lg:h-screen lg:overflow-y-auto px-4 sm:px-8 py-4 bg-white">
+  <div className="lg:hidden mb-5">
+    <Logo />
+  </div>
+
+  <div className="min-h-full flex items-start justify-center pt-0">
+    <motion.div
+      variants={fade}
+      initial="hidden"
+      animate="visible"
+      className="
+        w-full
+        max-w-[650px]
+        rounded-2xl
+        bg-white/95
+        backdrop-blur-xl
+        p-5
+        border border-white/70
+        shadow-[0_10px_40px_-12px_rgba(91,33,182,0.18)]
+      "
+    >
+      {body}
+    </motion.div>
+  </div>
+</main>
       </div>
     </div>
   );
 }
 
-/* ─────────────────────────────── fields ────────────────────────────────────── */
+/* ========================================================================== */
+/* Left-panel pieces                                                           */
+/* ========================================================================== */
 
-/**
- * A labelled field with its error and hint wired up.
- *
- * The previous local `Field` rendered a `<label>` with no `htmlFor` and an
- * `<input>` with no `id`, which is a label only visually: it does not focus the
- * field when tapped, and assistive technology announces an unnamed textbox.
- */
+const TONES = {
+  violet: 'bg-violet-50 text-violet-600',
+  pink: 'bg-pink-50 text-pink-500',
+  orange: 'bg-orange-50 text-orange-500',
+};
+
+function BrandFeature({ icon, title, description, tone }) {
+  const svg = {
+    className: 'w-5 h-5',
+    viewBox: '0 0 24 24',
+    fill: 'none',
+    stroke: 'currentColor',
+    strokeWidth: 1.8,
+    strokeLinecap: 'round',
+    strokeLinejoin: 'round',
+  };
+
+  const icons = {
+    users: (
+      <svg {...svg}>
+        <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+        <circle cx="9" cy="7" r="4" />
+        <path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75" />
+      </svg>
+    ),
+    zap: (
+      <svg {...svg}>
+        <path d="M13 2 3 14h9l-1 8 10-12h-9l1-8Z" />
+      </svg>
+    ),
+    chart: (
+      <svg {...svg}>
+        <path d="M5 20V10M11 20V4M17 20v-7M22 20V8" />
+      </svg>
+    ),
+  };
+
+  return (
+    <div className="flex items-center gap-3.5">
+      <div
+        className={`w-11 h-11 rounded-xl grid place-items-center shrink-0 ${TONES[tone]}`}
+      >
+        {icons[icon]}
+      </div>
+      <div>
+        <p className="text-sm font-semibold text-ink">{title}</p>
+        <p className="text-xs text-muted mt-0.5">{description}</p>
+      </div>
+    </div>
+  );
+}
+
+function BrandWaveIcon() {
+  return (
+    <svg viewBox="0 0 48 20" fill="none" className="h-5 w-12 shrink-0">
+      <path
+        d="M2 14C8 14 9 5 15 5s7 10 13 10 7-13 18-13"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        className="text-brand-500"
+      />
+      <path
+        d="M2 17C8 17 10 8 15 8s7 9 13 9 8-10 18-10"
+        stroke="currentColor"
+        strokeWidth="1"
+        strokeLinecap="round"
+        className="text-pink-400"
+      />
+    </svg>
+  );
+}
+
+/* ========================================================================== */
+/* Small icons                                                                 */
+/* ========================================================================== */
+
+function ImageIcon({ className }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6"
+      strokeLinecap="round" strokeLinejoin="round" className={className}>
+      <rect x="3" y="3" width="18" height="18" rx="3" />
+      <circle cx="9" cy="9" r="1.6" />
+      <path d="m21 15-5-5L5 21" />
+    </svg>
+  );
+}
+
+function LinkIcon({ className }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"
+      strokeLinecap="round" strokeLinejoin="round" className={className}>
+      <path d="M10 13a5 5 0 0 0 7.07 0l3-3a5 5 0 0 0-7.07-7.07l-1.5 1.5" />
+      <path d="M14 11a5 5 0 0 0-7.07 0l-3 3a5 5 0 0 0 7.07 7.07l1.5-1.5" />
+    </svg>
+  );
+}
+
+/* ========================================================================== */
+/* Fields (compact)                                                            */
+/* ========================================================================== */
+
+const inputBase =
+  'w-full rounded-lg border bg-white px-3 !text-[13px] text-ink placeholder:text-slate-400 transition-colors focusable focus:ring-2 focus:ring-brand-500/20';
+
 function TextField({
   id, label, value, onChange, textarea, type = 'text',
-  error, hint, required, ...props
+  error, hint, required, icon, ...props
 }) {
   const describedBy = error ? `${id}-error` : hint ? `${id}-hint` : undefined;
+
   const common = {
     id,
     value,
@@ -516,22 +630,38 @@ function TextField({
     'aria-invalid': Boolean(error) || undefined,
     'aria-describedby': describedBy,
     'aria-required': required || undefined,
-    className: `w-full border rounded-lg px-3 py-2.5 text-sm bg-white transition-colors focusable
-                ${error ? 'border-rose-300' : 'border-line focus:border-brand-400'}`,
+    className: `${inputBase} ${textarea ? '!py-2' : '!h-9 !py-0'} ${icon ? '!pl-9' : ''} ${
+      error ? 'border-rose-300' : 'border-line focus:border-brand-500'
+    }`,
     ...props,
   };
 
   return (
     <div>
-      <label htmlFor={id} className="field-label">
+      <label htmlFor={id} className="field-label !text-[12px] !leading-4 font-semibold">
         {label}
-        {required && <span className="text-rose-500 ml-0.5" aria-hidden="true">*</span>}
+        {required && (
+          <span className="ml-0.5 text-rose-500" aria-hidden="true">*</span>
+        )}
       </label>
-      <div className="mt-1.5">
-        {textarea ? <textarea rows={3} {...common} /> : <input type={type} {...common} />}
+
+      <div className="mt-1 relative">
+        {icon && (
+          <span className="absolute left-3 top-1/2 -translate-y-1/2 text-brand-500 pointer-events-none">
+            {icon}
+          </span>
+        )}
+        {textarea ? (
+          <textarea rows={2} {...common} className={`${common.className} resize-none`} />
+        ) : (
+          <input type={type} {...common} />
+        )}
       </div>
-      {error && <p id={`${id}-error`} className="field-error">{error}</p>}
-      {!error && hint && <p id={`${id}-hint`} className="mt-1.5 text-xs text-muted">{hint}</p>}
+
+      {error && <p id={`${id}-error`} className="field-error text-[11px]">{error}</p>}
+      {!error && hint && (
+        <p id={`${id}-hint`} className="mt-1 !text-[11px] !leading-4 text-muted">{hint}</p>
+      )}
     </div>
   );
 }
@@ -539,25 +669,24 @@ function TextField({
 function SelectField({ id, label, value, onChange, options, placeholder, required }) {
   return (
     <div>
-      <label htmlFor={id} className="field-label">
+      <label htmlFor={id} className="field-label !text-[12px] !leading-4 font-semibold">
         {label}
-        {required && <span className="text-rose-500 ml-0.5" aria-hidden="true">*</span>}
+        {required && (
+          <span className="ml-0.5 text-rose-500" aria-hidden="true">*</span>
+        )}
       </label>
-      {/*
-        No pre-selected value. The old version defaulted to "Sportswear", so a
-        brand that never touched the control was filed under a category it did
-        not choose — and the field looked answered, so nobody noticed.
-      */}
+
       <select
         id={id}
         value={value}
         onChange={(e) => onChange(e.target.value)}
         aria-required={required || undefined}
-        className="w-full mt-1.5 border border-line rounded-lg px-3 py-2.5 text-sm bg-white
-                   focus:border-brand-400 transition-colors focusable"
+        className={`mt-1 ${inputBase} !h-9 !py-0 border-line focus:border-brand-500`}
       >
         <option value="" disabled>{placeholder}</option>
-        {options.map((o) => <option key={o} value={o}>{o}</option>)}
+        {options.map((o) => (
+          <option key={o} value={o}>{o}</option>
+        ))}
       </select>
     </div>
   );

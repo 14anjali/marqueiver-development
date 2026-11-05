@@ -334,6 +334,7 @@ export const api = {
    * captured, what is still missing, and which platforms are connected. The
    * server owns this so the UI never re-asks for a value it already holds.
    */
+  
   onboardingState: () => req('/api/users/me/onboarding'),
   avatarUploadUrl: (fileName, contentType) =>
     req('/api/users/me/logo-upload-url', { method: 'POST', body: { fileName, contentType, purpose: 'avatar' } }),
@@ -347,6 +348,8 @@ export const api = {
   completeOnboarding: () => req('/api/users/me/complete-onboarding', { method: 'POST' }),
   saveOnboardingStep: (step) => req('/api/users/me/onboarding-step', { method: 'PATCH', body: { step } }),
 
+
+  
   // Portfolio
   addPortfolioItem: (payload) => req('/api/users/me/portfolio', { method: 'POST', body: payload }),
   deletePortfolioItem: (itemId) => req(`/api/users/me/portfolio/${itemId}`, { method: 'DELETE' }),

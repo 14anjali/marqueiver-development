@@ -205,7 +205,7 @@ export function WordReveal({
         >
           <motion.span
             className="inline-block"
-            initial={{ y: '110%' }}
+            initial={{ y: '100%' }}
             animate={{ y: 0 }}
             transition={{ duration: 0.75, ease: EASE, delay: delay + i * each }}
           >

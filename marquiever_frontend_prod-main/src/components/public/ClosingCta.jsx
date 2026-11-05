@@ -140,19 +140,19 @@ function FaceStrip({ reduce }) {
       viewport={{ once: true, margin: '-60px' }}
       transition={reduce ? { duration: 0 } : { duration: 0.5, ease: EASE }}
     >
-      {FACE_STRIP.map((src) => (
-        <img
-          key={src}
-          src={`/images/creators/${src}.jpg`}
-          alt=""
-          aria-hidden="true"
-          loading="lazy"
-          decoding="async"
-          width="480"
-          height="600"
-          className="w-12 h-12 rounded-full object-cover ring-2 ring-white shadow-card"
-        />
-      ))}
+     {FACE_STRIP.map((src) => (
+  <img 
+    key={src} 
+    src={`/images/${src}.png`}
+    alt="" 
+    aria-hidden="true" 
+    loading="lazy" 
+    decoding="async" 
+    width="480" 
+    height="600" 
+    className="w-12 h-12 rounded-full object-cover ring-2 ring-white shadow-card" 
+  />
+))}
     </motion.span>
   );
 }

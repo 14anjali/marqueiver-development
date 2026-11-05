@@ -9,34 +9,20 @@ import { Check } from '../icons';
 /**
  * Verify the contact channel signup did *not* verify.
  *
- * Onboarding used to ask for the missing channel as a plain optional text field
- * and save it to the profile with the line *"To use it to sign in as well,
- * verify it later from Settings."* So a creator finished onboarding with one
- * verified identity and one typed string — a phone number nobody had proved,
- * sitting on the account that brands pay money into.
+ * Reuses the signup OTP chain exactly (no new OTP system):
  *
- * ── It reuses the signup OTP chain exactly ──────────────────────────────────
- *
- * No new OTP system, no second WhatsApp integration, and nothing added to the
- * backend. This is the same three calls the signup screen makes, in the same
- * order:
- *
- *   POST /auth/otp/whatsapp/send   (MSG91 WhatsApp — the existing integration)
- *     or /auth/otp/email/send
+ *   POST /auth/otp/whatsapp/send   or /auth/otp/email/send
  *   POST /auth/otp/verify          → verification token
  *   POST /auth/link                → links the verified identity to the session
  *
- * `purpose` is `'signup'` because that is what shapes the copy MSG91 sends for
- * a first-time verification; the server treats it as copy only — whether an
- * account exists is a database question it answers itself.
+ * `compact` renders a plain field (no card, title or description) with a small
+ * "Verify" button inside it. Default is `false`, so existing callers (Creator
+ * onboarding) render exactly as before.
  *
- * `accountExists` is checked *before* the code is entered. A number that already
- * belongs to someone else can only fail at `/auth/link` with
- * PHONE_ALREADY_REGISTERED, and failing there means the user typed a six-digit
- * code from a WhatsApp message to be told the number was never usable. Caught at
- * the send step, they are told immediately and can correct it.
+ * `onVerified` is called with the verified value; callers that ignore the
+ * argument are unaffected.
  */
-export function ContactVerify({ channel, onVerified, title, hint }) {
+export function ContactVerify({ channel, onVerified, title, hint, compact = false }) {
   const isPhone = channel === 'phone';
   const otp = useOtpFlow({ purpose: 'signup' });
 
@@ -84,13 +70,132 @@ export function ContactVerify({ channel, onVerified, title, hint }) {
     setLinking(true);
     try {
       await api.linkIdentity(verified.verificationToken);
-      await onVerified();
+      await onVerified(value.trim());
     } catch (err) {
       setLinkError(err);
     } finally {
       setLinking(false);
     }
   }
+
+  function changeContact() {
+    otp.reset();
+    setStage('enter');
+    setLinkError(null);
+  }
+
+  /* ------------------------------ Compact ------------------------------ */
+
+  if (compact) {
+    const label = isPhone ? 'Mobile number' : 'Email address';
+    const compactInput =
+      'field !h-9 !py-0 !text-[13px] !pr-[4.5rem]';
+
+    return (
+      <div>
+        <label
+          htmlFor="verify-contact"
+          className="field-label !text-[12px] !leading-4 font-semibold"
+        >
+          {label}
+          <span className="ml-0.5 text-rose-500" aria-hidden="true">*</span>
+        </label>
+
+        <div className="mt-1 relative">
+          <input
+            id="verify-contact"
+            type={isPhone ? 'tel' : 'email'}
+            inputMode={isPhone ? 'tel' : 'email'}
+            autoComplete={isPhone ? 'tel' : 'email'}
+            value={value}
+            readOnly={stage === 'code'}
+            onChange={(e) => { setValue(e.target.value); setFieldError(null); }}
+            aria-invalid={Boolean(fieldError)}
+            aria-required="true"
+            className={`${compactInput} ${stage === 'code' ? 'bg-slate-50' : ''}`}
+            placeholder={isPhone ? '+91 90000 00000' : 'brand@company.com'}
+          />
+
+          {stage === 'enter' && value.trim() && (
+            <button
+              type="button"
+              onClick={sendCode}
+              disabled={!valid || working || otp.cooldown > 0}
+              className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded-md px-2.5 py-1 text-[12px] font-semibold text-brand-600 hover:bg-brand-50 disabled:opacity-40 focusable"
+            >
+              {otp.sending
+                ? <Spinner className="w-4 h-4" />
+                : otp.cooldown > 0
+                  ? <span className="tnum">{otp.cooldown}s</span>
+                  : 'Verify'}
+            </button>
+          )}
+
+          {stage === 'code' && (
+            <button
+              type="button"
+              onClick={changeContact}
+              disabled={working}
+              className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded-md px-2.5 py-1 text-[12px] font-semibold text-muted hover:text-ink disabled:opacity-40 focusable"
+            >
+              Change
+            </button>
+          )}
+        </div>
+
+        {stage === 'enter' && (
+          <>
+            {fieldError && <p className="field-error text-[11px]">{fieldError}</p>}
+            {!fieldError && <div className="mt-2"><AuthError error={otp.error} /></div>}
+          </>
+        )}
+
+        {stage === 'code' && (
+          <div className="mt-3 space-y-2.5">
+            <p className="text-[12px] text-ink-soft">
+              Code sent to <span className="font-semibold text-ink">{otp.sentTo}</span>.
+            </p>
+
+            {otp.reviewNotice
+              ? <ReviewOtpNote notice={otp.reviewNotice} />
+              : <DevCodeNote code={otp.devCode} />}
+
+            <OtpInput
+              value={otp.code}
+              onChange={otp.setCode}
+              onComplete={submitCode}
+              state={otp.codeState}
+              disabled={working}
+              length={codeLength}
+              label={`Code sent to your ${isPhone ? 'WhatsApp' : 'email'}`}
+            />
+
+            <AuthError error={linkError ?? otp.error} />
+            <OtpAttempts left={otp.attemptsLeft} />
+
+            <button
+              type="button"
+              onClick={() => submitCode(otp.code)}
+              disabled={otp.code.length < codeLength || working}
+              className="btn-brand w-full justify-center !py-2 !text-xs"
+            >
+              {working
+                ? <><Spinner className="w-4 h-4" /> {linking ? 'Linking…' : 'Verifying…'}</>
+                : <><Check className="w-4 h-4" /> Verify code</>}
+            </button>
+
+            <ResendTimer
+              secondsLeft={otp.cooldown}
+              busy={otp.sending || working}
+              onResend={() => otp.send(channel, otp.identifier, { resend: true })}
+            />
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  /* ------------------------------ Default card ------------------------------ */
 
   return (
     <div className="rounded-xl2 border border-line bg-white p-4 sm:p-5">
@@ -185,7 +290,7 @@ export function ContactVerify({ channel, onVerified, title, hint }) {
 
           <button
             type="button"
-            onClick={() => { otp.reset(); setStage('enter'); setLinkError(null); }}
+            onClick={changeContact}
             disabled={working}
             className="btn-ghost w-full justify-center !text-xs disabled:opacity-40"
           >

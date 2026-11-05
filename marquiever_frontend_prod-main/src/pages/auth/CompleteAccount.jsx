@@ -8,7 +8,7 @@ import { StatusPill } from '../../components/feedback';
 import { authStep, rise, withReducedMotion, usePrefersReducedMotion } from '../../lib/motion';
 import { AuthShell, AuthHeading } from '../../components/auth/AuthShell';
 import {
-  AuthError, Field, DevCodeNote, WhatsAppMark, MailMark,
+  AuthError, Field, DevCodeNote, ReviewOtpNote, WhatsAppMark, MailMark,
 } from '../../components/auth/AuthBits';
 import { OtpInput, ResendTimer, OtpAttempts } from '../../components/auth/OtpInput';
 import { PolicyConsent, PolicyConsentSkeleton } from '../../components/auth/PolicyConsent';
@@ -289,7 +289,10 @@ export function VerifyChannelPage({ channel }) {
             : "A second way to sign in, and a way back into your account if you lose access to the first. We'll send a code by email."}
         />
         <AuthError error={otp.error ?? error} />
-        <DevCodeNote code={otp.devCode} />
+        {/* Same precedence as the shared verify step — see VerifyStep. */}
+        {otp.reviewNotice
+          ? <ReviewOtpNote notice={otp.reviewNotice} />
+          : <DevCodeNote code={otp.devCode} />}
 
         {/*
           The two stages replaced each other instantly. Now they move in the

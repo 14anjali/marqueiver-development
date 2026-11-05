@@ -311,18 +311,247 @@ export async function sendEmailOtp(rawEmail, purpose = 'login') {
 
 function emailBody(code) {
     const minutes = Math.ceil(env.otp.ttlSeconds / 60);
+
     return `
-    <div style="font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;max-width:480px;margin:0 auto;padding:32px 24px">
-      <h1 style="font-size:20px;color:#1B1130;margin:0 0 8px">Verify your email</h1>
-      <p style="color:#6B6480;font-size:14px;line-height:1.6;margin:0 0 24px">
-        Use this code to continue on Marqueiver. It expires in ${minutes} minutes.
-      </p>
-      <div style="font-size:32px;letter-spacing:10px;font-weight:700;color:#6D28D9;
-                  background:#F5F3FF;border-radius:12px;padding:20px;text-align:center">${code}</div>
-      <p style="color:#6B6480;font-size:12px;line-height:1.6;margin:24px 0 0">
-        If you did not request this, you can ignore this email. Nobody can access your account with this code alone.
-      </p>
-    </div>`;
+    <div style="
+        margin:0;
+        padding:40px 16px;
+        background:#F7F5FA;
+        font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif;
+    ">
+
+      <!-- Main Email Card -->
+      <div style="
+          max-width:520px;
+          margin:0 auto;
+          background:#FFFFFF;
+          border-radius:20px;
+          overflow:hidden;
+          border:1px solid #EEEAF2;
+          box-shadow:0 8px 30px rgba(27,17,48,0.08);
+      ">
+
+        <!-- ==================== HEADER ==================== -->
+        <div style="
+            padding:30px 24px 26px;
+            background:#FFFFFF;
+            text-align:center;
+            border-bottom:1px solid #EEEAF2;
+        ">
+
+          <!-- Security Tagline -->
+          <div style="
+              display:inline-block;
+              padding:9px 16px;
+              border-radius:999px;
+              background:#FAF7FF;
+              border:1px solid #E8DDF7;
+              color:#49375F;
+              font-family:Arial,sans-serif;
+              font-size:11px;
+              font-weight:700;
+              letter-spacing:1px;
+              line-height:1.4;
+              text-transform:uppercase;
+          ">
+            🛡️&nbsp;&nbsp; INDIA’S SECURE CREATOR–BRAND MARKETPLACE
+          </div>
+
+        </div>
+
+
+        <!-- ==================== EMAIL CONTENT ==================== -->
+        <div style="
+            padding:36px 32px 32px;
+        ">
+
+          <!-- Eyebrow -->
+          <div style="
+              display:inline-block;
+              padding:6px 10px;
+              border-radius:999px;
+              background:#F3E8FF;
+              color:#7C3AED;
+              font-family:Arial,sans-serif;
+              font-size:10px;
+              font-weight:700;
+              letter-spacing:0.8px;
+              text-transform:uppercase;
+              margin-bottom:16px;
+          ">
+            Email verification
+          </div>
+
+
+          <!-- Heading -->
+          <h1 style="
+              margin:0 0 10px;
+              color:#1B1130;
+              font-family:Arial,sans-serif;
+              font-size:26px;
+              line-height:1.25;
+              font-weight:800;
+              letter-spacing:-0.5px;
+          ">
+            Verify your email
+          </h1>
+
+
+          <!-- Description -->
+          <p style="
+              margin:0;
+              color:#6B6480;
+              font-family:Arial,sans-serif;
+              font-size:14px;
+              line-height:1.7;
+          ">
+            You're almost there. Use the verification code below
+            to securely continue your account verification.
+          </p>
+
+
+          <!-- ==================== OTP BOX ==================== -->
+          <div style="
+              margin:28px 0 18px;
+              padding:22px 16px;
+              background:#F7F3FF;
+              border:1px solid #E9DFFF;
+              border-radius:16px;
+              text-align:center;
+          ">
+
+            <div style="
+                margin-bottom:8px;
+                color:#8B819A;
+                font-family:Arial,sans-serif;
+                font-size:11px;
+                font-weight:600;
+                letter-spacing:1px;
+                text-transform:uppercase;
+            ">
+              Verification code
+            </div>
+
+            <div style="
+                color:#6D28D9;
+                font-family:Arial,sans-serif;
+                font-size:32px;
+                line-height:1.2;
+                font-weight:800;
+                letter-spacing:9px;
+                padding-left:9px;
+            ">
+              ${code}
+            </div>
+
+          </div>
+
+
+          <!-- Expiry -->
+          <p style="
+              margin:0;
+              text-align:center;
+              color:#8B819A;
+              font-family:Arial,sans-serif;
+              font-size:12px;
+              line-height:1.5;
+          ">
+            This code expires in
+            <strong style="color:#5B526A;">
+              ${minutes} minutes
+            </strong>.
+          </p>
+
+
+          <!-- ==================== SECURITY NOTE ==================== -->
+          <div style="
+              margin-top:28px;
+              padding:15px 16px;
+              background:#FAFAFB;
+              border-radius:12px;
+              border:1px solid #EEEAF2;
+          ">
+
+            <p style="
+                margin:0;
+                color:#6B6480;
+                font-family:Arial,sans-serif;
+                font-size:12px;
+                line-height:1.6;
+            ">
+              <strong style="color:#3A3147;">
+                🔒 Keep your code private.
+              </strong>
+              We will never ask you to share your verification code.
+            </p>
+
+          </div>
+
+
+          <!-- Ignore Message -->
+          <p style="
+              margin:24px 0 0;
+              color:#9A93A5;
+              font-family:Arial,sans-serif;
+              font-size:11px;
+              line-height:1.7;
+          ">
+            If you didn't request this verification code, you can safely
+            ignore this email. No changes will be made to your account.
+          </p>
+
+        </div>
+
+
+        <!-- ==================== FOOTER ==================== -->
+        <div style="
+            padding:22px 32px;
+            border-top:1px solid #EEEAF2;
+            text-align:center;
+            background:#FCFBFD;
+        ">
+
+          <div style="
+              color:#8B819A;
+              font-family:Arial,sans-serif;
+              font-size:11px;
+              line-height:1.5;
+          ">
+            India's secure creator-brand marketplace
+          </div>
+
+          <div style="
+              margin-top:10px;
+              font-family:Arial,sans-serif;
+              font-size:11px;
+          ">
+            <a
+              href="mailto:hello@marqueiver.com"
+              style="
+                color:#7C3AED;
+                text-decoration:none;
+                font-weight:600;
+              "
+            >
+              hello@marqueiver.com
+            </a>
+          </div>
+
+          <div style="
+              margin-top:12px;
+              color:#B0A9B8;
+              font-family:Arial,sans-serif;
+              font-size:10px;
+          ">
+            © 2026 Marqueiver. All rights reserved.
+          </div>
+
+        </div>
+
+      </div>
+
+    </div>
+    `;
 }
 
 /* ──────────────────────────────── verification ─────────────────────────────── */
