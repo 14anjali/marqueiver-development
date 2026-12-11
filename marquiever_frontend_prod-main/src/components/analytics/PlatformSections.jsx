@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Platform, ChevDown, Check, Plus } from '../icons';
+import { Platform, ChevDown, Check, Plus, Image as ImageIcon, Heart, Send, Share } from '../icons';
 import { motion, AnimatePresence } from 'framer-motion';
 import { api } from '../../lib/api';
 import { useToast } from '../../lib/ui-state';
@@ -377,7 +377,124 @@ function PageSwitcher({ pages, selectedId, onPageChange }) {
  * from real per-Page figures and the count is printed beside it, so it can
  * never quietly mean "one Page" while looking like "all of them".
  */
-export function FacebookSection({ data, history, share, range, onRangeChange, pageId, onPageChange }) {
+/**
+ * A Page's recent posts, laid out like the Instagram content cards.
+ *
+ * Every figure is what `GET /facebook/posts` returned for the selected Page.
+ * A count that is not a number is omitted rather than printed as zero, a post
+ * without a picture keeps its tile shape, and the card links out only when
+ * Facebook gave a permalink.
+ */
+function PostCard({ post }) {
+  const [broken, setBroken] = useState(false);
+  const when = post.createdTime
+    ? new Date(post.createdTime).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })
+    : null;
+  const num = (v) => (typeof v === 'number' ? v : null);
+  const reactions = num(post.reactions);
+  const comments = num(post.comments);
+  const shares = num(post.shares);
+
+  return (
+    <li>
+      <a
+        href={post.permalink ?? undefined}
+        target={post.permalink ? '_blank' : undefined}
+        rel={post.permalink ? 'noreferrer' : undefined}
+        className="card p-3 flex gap-3 h-full focusable transition-all duration-300
+                   hover:shadow-lifted hover:-translate-y-0.5"
+      >
+        <span className="w-16 h-16 rounded-lg bg-bg border border-line shrink-0 overflow-hidden
+                         grid place-items-center text-muted">
+          {post.image && !broken ? (
+            <img src={post.image} alt="" loading="lazy" className="w-full h-full object-cover"
+                 onError={() => setBroken(true)} />
+          ) : (
+            <ImageIcon className="w-5 h-5" />
+          )}
+        </span>
+
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-2">
+            <span className="pill-quiet !px-2 !py-0.5 text-[10px]">Post</span>
+            {when && <span className="text-[11px] text-muted">{when}</span>}
+          </div>
+
+          <p className={`text-[12px] mt-1 line-clamp-2 leading-snug ${post.message ? 'text-ink-soft' : 'text-muted italic'}`}>
+            {post.message || 'No caption'}
+          </p>
+
+          <div className="flex flex-wrap gap-x-3 gap-y-1 mt-2 text-[11px] text-muted tnum">
+            {reactions !== null && (
+              <span className="inline-flex items-center gap-1" title={`Reactions: ${fullNumber(reactions)}`}>
+                <Heart className="w-3.5 h-3.5" />{compact(reactions)}
+              </span>
+            )}
+            {comments !== null && (
+              <span className="inline-flex items-center gap-1" title={`Comments: ${fullNumber(comments)}`}>
+                <Send className="w-3.5 h-3.5" />{compact(comments)}
+              </span>
+            )}
+            {shares !== null && (
+              <span className="inline-flex items-center gap-1" title={`Shares: ${fullNumber(shares)}`}>
+                <Share className="w-3.5 h-3.5" />{compact(shares)}
+              </span>
+            )}
+          </div>
+        </div>
+      </a>
+    </li>
+  );
+}
+
+function FacebookPosts({ posts, pageName, onRetry }) {
+  const items = posts?.items ?? [];
+  const status = posts?.status ?? 'idle';
+
+  return (
+    <section className="card-edge p-4 sm:p-5">
+      <div>
+        <h2 className="font-display font-bold text-ink text-sm">
+          Recent posts
+          {pageName && <span className="text-muted font-normal"> — {pageName}</span>}
+        </h2>
+        <p className="text-[11px] text-muted mt-0.5">
+          The Page’s latest posts, newest first, as Facebook reports them now.
+        </p>
+      </div>
+
+      {(status === 'loading' || status === 'idle') && (
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 mt-4" aria-busy="true"
+             aria-label="Loading posts">
+          {[0, 1, 2].map((i) => <div key={i} className="skeleton rounded-xl2 h-[104px]" />)}
+        </div>
+      )}
+
+      {status === 'error' && (
+        <div className="mt-4 text-sm py-6 text-center">
+          <p className="text-ink-soft">{posts?.error?.message ?? 'Could not load this Page’s posts.'}</p>
+          <button onClick={onRetry} className="mt-2 text-[12px] font-semibold text-brand-700 focusable">
+            Try again
+          </button>
+        </div>
+      )}
+
+      {status === 'ready' && items.length === 0 && (
+        <p className="text-sm text-muted py-10 text-center">
+          Facebook returned no posts for this Page yet.
+        </p>
+      )}
+
+      {status === 'ready' && items.length > 0 && (
+        <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 mt-4">
+          {items.map((p) => <PostCard key={p.id} post={p} />)}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+export function FacebookSection({ data, history, share, range, onRangeChange, pageId, onPageChange, posts, onRetryPosts }) {
   const t = themeFor('facebook');
   const { available, unavailable } = useMemo(() => splitMetrics(data.metrics), [data.metrics]);
 
@@ -480,6 +597,8 @@ export function FacebookSection({ data, history, share, range, onRangeChange, pa
       )}
 
       <MetricStrip items={rest} platformLabel="Facebook" />
+
+      <FacebookPosts posts={posts} pageName={data.page?.name} onRetry={onRetryPosts} />
 
       {/* ── everything you run ──────────────────────────────────────── */}
       <div className="rounded-xl2 border border-line bg-white p-4">

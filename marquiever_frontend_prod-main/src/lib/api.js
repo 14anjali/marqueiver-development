@@ -287,7 +287,19 @@ export const api = {
   facebookInsights: (pageId) =>
     req(`/api/facebook/insights${pageId ? `?pageId=${encodeURIComponent(pageId)}` : ''}`),
 
-  facebookPosts: (limit = 25) => req(`/api/facebook/posts?limit=${limit}`),
+  /**
+   * Recent posts of one Page, read live from Facebook.
+   *
+   * `pageId` names the Page; without it the server resolves the primary one.
+   * Accepts a bare number as well (`facebookPosts(10)`) so a caller written
+   * against the old `(limit)` signature keeps working.
+   */
+  facebookPosts: (opts = {}) => {
+    const { pageId, limit = 25 } = typeof opts === 'number' ? { limit: opts } : (opts ?? {});
+    const q = new URLSearchParams({ limit: String(limit) });
+    if (pageId) q.set('pageId', String(pageId));
+    return req(`/api/facebook/posts?${q}`);
+  },
   publishFacebookPost: ({ message, link }) =>
     req('/api/facebook/posts', { method: 'POST', body: { message, link } }),
   deleteFacebookPost: (postId) =>

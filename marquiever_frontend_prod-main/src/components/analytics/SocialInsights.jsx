@@ -58,6 +58,16 @@ export default function SocialInsights({ profile }) {
   const [state, setState] = useState(() => PLATFORM_IDS.map(blank));
 
   /*
+    The selected Page's posts. Kept apart from `load()` on purpose: posts are a
+    live Graph call, `load()` re-runs on every range change, and neither the
+    range nor the other platforms have anything to do with which posts show.
+    Its own status also means a failed posts request cannot blank the Page
+    insights or charts — only the posts card reports it.
+  */
+  const [fbPosts, setFbPosts] = useState({ pageId: null, status: 'idle', items: [], error: null });
+  const [postsTry, setPostsTry] = useState(0);
+
+  /*
     One loader for all three. `Promise.allSettled` rather than `all`: the whole
     point is that one dead connection does not blank the page.
   */
@@ -124,6 +134,36 @@ export default function SocialInsights({ profile }) {
 
   useEffect(() => { load(); }, [load]);
 
+  /*
+    The Page whose posts are shown: the one the creator picked, or — before
+    they have picked — the Page the insights call resolved. Always an explicit
+    id, so the posts can never belong to a different Page than the figures above.
+    Stays null when Facebook is not connected, which is what stops the request.
+  */
+  const fbEntry = state.find((p) => p.id === 'facebook');
+  const fbPageId = fbEntry?.connected ? (pageId ?? fbEntry.data?.page?.id ?? null) : null;
+
+  useEffect(() => {
+    if (!fbPageId) return undefined;
+    let cancelled = false;
+
+    // Drop the previous Page's posts at once rather than showing them under the new name.
+    setFbPosts({ pageId: fbPageId, status: 'loading', items: [], error: null });
+
+    api.facebookPosts({ pageId: fbPageId, limit: 12 })
+      .then(({ data }) => {
+        if (cancelled) return;
+        setFbPosts({ pageId: fbPageId, status: 'ready', items: Array.isArray(data) ? data : [], error: null });
+      })
+      .catch((error) => {
+        if (cancelled) return;
+        setFbPosts({ pageId: fbPageId, status: 'error', items: [], error });
+      });
+
+    // A quick Page switch must not let the slower, earlier response win.
+    return () => { cancelled = true; };
+  }, [fbPageId, postsTry]);
+
   const live = state.filter((p) => p.connected);
   const totalAudience = live.reduce((sum, p) => sum + (p.followers ?? 0), 0);
 
@@ -171,6 +211,8 @@ export default function SocialInsights({ profile }) {
               data={p.data}
               pageId={pageId ?? p.data.page?.id ?? null}
               onPageChange={setPageId}
+              posts={fbPosts.pageId === fbPageId ? fbPosts : { status: 'loading', items: [] }}
+              onRetryPosts={() => setPostsTry((n) => n + 1)}
               {...shared}
             />
           );
