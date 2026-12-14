@@ -80,7 +80,17 @@ function renew() {
   return inFlight;
 }
 
-async function request(path, { method = 'GET', body, auth = true, _retried = false } = {}) {
+async function request(path, opts = {}) {
+  const r = await rawRequest(path, opts);
+  return r.data;
+}
+
+/** Same call, but keeps the response's `meta` (pagination) alongside the data. */
+async function requestWithMeta(path, opts = {}) {
+  return rawRequest(path, opts);
+}
+
+async function rawRequest(path, { method = 'GET', body, auth = true, _retried = false } = {}) {
   const headers = { 'Content-Type': 'application/json' };
   if (auth && store.access) headers.Authorization = `Bearer ${store.access}`;
 
@@ -107,7 +117,7 @@ async function request(path, { method = 'GET', body, auth = true, _retried = fal
 
   // An expired access token: renew once, silently, and retry the call.
   if (res.status === 401 && auth && !_retried && (await renew())) {
-    return request(path, { method, body, auth, _retried: true });
+    return rawRequest(path, { method, body, auth, _retried: true });
   }
 
   if (!res.ok || payload?.ok === false) {
@@ -119,7 +129,7 @@ async function request(path, { method = 'GET', body, auth = true, _retried = fal
     });
   }
 
-  return payload?.data ?? null;
+  return { data: payload?.data ?? null, meta: payload?.meta ?? null };
 }
 
 export const api = {
@@ -146,6 +156,29 @@ export const api = {
       method: 'POST',
       body: { currentPassword, newPassword },
     }),
+
+  /* ── Admin Management (Module 02). Super Admin only, except the /me routes. ── */
+  listAdmins: (params = {}) => {
+    const q = new URLSearchParams(Object.entries(params).filter(([, v]) => v !== '' && v != null)).toString();
+    return requestWithMeta(`/api/admin/management/admins${q ? `?${q}` : ''}`);
+  },
+  getAdmin: (id) => request(`/api/admin/management/admins/${id}`),
+  startCreateAdmin: (body) => request('/api/admin/management/admins/start', { method: 'POST', body }),
+  confirmCreateAdmin: (challengeId, code) =>
+    request('/api/admin/management/admins/confirm', { method: 'POST', body: { challengeId, code } }),
+  updateAdmin: (id, body) => request(`/api/admin/management/admins/${id}`, { method: 'PATCH', body }),
+  setAdminStatus: (id, status) =>
+    request(`/api/admin/management/admins/${id}/status`, { method: 'POST', body: { status } }),
+  resetAdminCredentials: (id) =>
+    request(`/api/admin/management/admins/${id}/reset-credentials`, { method: 'POST' }),
+  listRoleRequests: (status) =>
+    request(`/api/admin/management/role-requests${status ? `?status=${status}` : ''}`),
+  decideRoleRequest: (id, decision, note) =>
+    request(`/api/admin/management/role-requests/${id}/decide`, { method: 'POST', body: { decision, note: note || undefined } }),
+  myRoleRequests: () => request('/api/admin/me/role-requests'),
+  submitRoleRequest: (requestedLevel, reason) =>
+    request('/api/admin/me/role-requests', { method: 'POST', body: { requestedLevel, reason } }),
+  cancelRoleRequest: (id) => request(`/api/admin/me/role-requests/${id}/cancel`, { method: 'POST' }),
 
   logout: () => request('/api/auth/logout', { method: 'POST' }),
 };

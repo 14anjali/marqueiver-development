@@ -24,7 +24,10 @@ const userSchema = new Schema({
      * `adminStatus` is read as active, so existing admins are unaffected; only
      * an explicit 'inactive' blocks access.
      */
-    adminStatus: { type: String, enum: ['active', 'inactive'] },
+    adminStatus: { type: String, enum: ['active', 'inactive', 'suspended'] },
+    /** Display name and creator of an admin made through Admin Management. */
+    adminName: { type: String, trim: true, maxlength: 100 },
+    adminCreatedBy: { type: Schema.Types.ObjectId, ref: 'User' },
     /** Set while an admin holds a temporary password; cleared by changing it. */
     mustChangePassword: { type: Boolean, default: false },
     tempPasswordExpiresAt: Date,

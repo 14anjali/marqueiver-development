@@ -22,10 +22,17 @@ import { User } from '../models/index.js';
 export const adminActive = async (req, _res, next) => {
   try {
     const user = await User.findById(req.auth.sub)
-      .select('adminLevel adminStatus mustChangePassword').lean();
+      .select('adminLevel adminStatus mustChangePassword tempPasswordExpiresAt').lean();
     if (!user) return next(ApiError.unauthorized('Account not found'));
-    if (user.adminStatus === 'inactive') {
-      return next(new ApiError(403, 'ADMIN_INACTIVE', 'This admin account has been deactivated.'));
+    // Absent reads as active; anything else (inactive, suspended) is closed.
+    if (user.adminStatus && user.adminStatus !== 'active') {
+      return next(new ApiError(403, 'ADMIN_INACTIVE', 'This admin account is not active.'));
+    }
+    // A temporary password that was never replaced stops working when it lapses.
+    if (user.mustChangePassword && user.tempPasswordExpiresAt
+        && new Date(user.tempPasswordExpiresAt).getTime() <= Date.now()) {
+      return next(new ApiError(403, 'ADMIN_TEMP_PASSWORD_EXPIRED',
+        'Your temporary password has expired. Ask a Super Admin to send new credentials.'));
     }
     req.auth.adminLevel = user.adminLevel;
     req.adminState = { mustChangePassword: Boolean(user.mustChangePassword) };

@@ -4,6 +4,7 @@ import { validate } from '../../middleware/validate.js';
 import * as c from './admin.controller.js';
 import * as a from './adminAuth.controller.js';
 import { adminActive, requirePasswordChanged } from '../../middleware/adminGate.js';
+import * as t from './adminTeam.controller.js';
 import rateLimit from 'express-rate-limit';
 const router = Router();
 // Bootstrap is intentionally public but self-locking (only works when no admin exists).
@@ -55,6 +56,28 @@ router.post('/disputes/:id/decide', requireAdminLevel('finance'), validate(c.res
 
 /** Messages flagged for trying to take a collaboration off Marqueiver. */
 router.get('/flagged-messages', OPS, c.listFlaggedMessages);
+
+/* ── Admin Management (Module 02) ────────────────────────────────────────────
+ * Super Admin only: `requireAdminLevel()` with no levels admits super and nobody else.
+ * The "my role requests" routes are for Support and Finance and only ever act on
+ * the caller's own records (the id comes from the verified token).
+ */
+const SUPER = requireAdminLevel();
+const createLimiter = rateLimit({ windowMs: 60_000, max: 10, standardHeaders: true, legacyHeaders: false,
+    keyGenerator: (req) => req.auth?.sub ?? req.ip });
+router.get('/management/admins', SUPER, t.listAdmins);
+router.post('/management/admins/start', SUPER, createLimiter, validate(t.startCreateSchema), t.startCreateAdmin);
+router.post('/management/admins/confirm', SUPER, createLimiter, validate(t.confirmCreateSchema), t.confirmCreateAdmin);
+router.get('/management/admins/:id', SUPER, t.getAdmin);
+router.patch('/management/admins/:id', SUPER, validate(t.updateAdminSchema), t.updateAdmin);
+router.post('/management/admins/:id/status', SUPER, validate(t.setStatusSchema), t.setAdminStatus);
+router.post('/management/admins/:id/reset-credentials', SUPER, createLimiter, t.resetAdminCredentials);
+router.get('/management/role-requests', SUPER, t.listRoleRequests);
+router.post('/management/role-requests/:id/decide', SUPER, validate(t.decideRoleRequestSchema), t.decideRoleRequest);
+const NON_SUPER = requireAdminLevel('support', 'finance');
+router.get('/me/role-requests', NON_SUPER, t.myRoleRequests);
+router.post('/me/role-requests', NON_SUPER, validate(t.roleRequestSchema), t.submitRoleRequest);
+router.post('/me/role-requests/:id/cancel', NON_SUPER, t.cancelMyRoleRequest);
 
 router.get('/audit', c.auditLog);
 router.get('/export/:kind', requireAdminLevel('finance'), c.exportData);

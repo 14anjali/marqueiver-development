@@ -4,6 +4,10 @@ import Protected from './components/Protected';
 import LoginPage from './pages/LoginPage';
 import DashboardPage from './pages/DashboardPage';
 import ChangePasswordPage from './pages/ChangePasswordPage';
+import AdminManagementPage from './pages/AdminManagementPage';
+import AdminDetailPage from './pages/AdminDetailPage';
+import RoleRequestsPage from './pages/RoleRequestsPage';
+import ProfilePage from './pages/ProfilePage';
 
 /**
  * The admin app's routes.
@@ -27,6 +31,11 @@ export default function App() {
             path="/admin/dashboard"
             element={<Protected><DashboardPage /></Protected>}
           />
+          {/* Super Admin only: `allow={[]}` admits no other level. The API enforces it as well. */}
+          <Route path="/admin/admin-management" element={<Protected allow={[]}><AdminManagementPage /></Protected>} />
+          <Route path="/admin/admin-management/role-requests" element={<Protected allow={[]}><RoleRequestsPage /></Protected>} />
+          <Route path="/admin/admin-management/:id" element={<Protected allow={[]}><AdminDetailPage /></Protected>} />
+          <Route path="/admin/profile" element={<Protected><ProfilePage /></Protected>} />
           <Route
             path="/admin/change-password"
             element={<Protected allowPendingPasswordChange><ChangePasswordPage /></Protected>}
