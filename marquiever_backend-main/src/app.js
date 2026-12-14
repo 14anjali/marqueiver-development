@@ -17,6 +17,7 @@ export function createApp() {
     const allowedOrigins = [
         env.clientUrl,
         'http://localhost:5173',
+          'http://localhost:5174',
         'https://marquieverfrontendprod-production.up.railway.app',
     ].filter(Boolean);
     

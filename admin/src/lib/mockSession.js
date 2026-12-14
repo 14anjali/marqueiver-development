@@ -34,9 +34,8 @@
  * any of this. Deleting this file is the last step, not the first.
  */
 
-/** Only under the dev server, or when someone deliberately asks for it. */
-export const MOCK_ENABLED = import.meta.env.DEV
-  || import.meta.env.VITE_ADMIN_MOCK_AUTH === 'true';
+/** Only when someone deliberately sets VITE_ADMIN_MOCK_AUTH=true; `vite dev` alone uses the real backend. */
+export const MOCK_ENABLED = import.meta.env.VITE_ADMIN_MOCK_AUTH === 'true';
 
 /*
   Inside the condition on purpose — see (2) above. When `MOCK_ENABLED` folds to

@@ -35,7 +35,7 @@ export const realSession = {
   async restore() {
     if (!store.access) return null;
     try {
-      const data = await api.me();
+      const data = await api.session();
       const user = data?.user ?? null;
 
       /*
@@ -59,7 +59,20 @@ export const realSession = {
   async signIn(email, password) {
     const session = await api.adminLogin(email, password);
     store.save(session);
-    return session.user;
+    /*
+      Ask the admin endpoint straight away. It is where an inactive account is
+      refused, and where mustChangePassword is read from the database. If it
+      refuses, the tokens just issued are thrown away: a deactivated admin never
+      ends up holding a stored session.
+    */
+    try {
+      const data = await api.session();
+      if (data?.user?.role !== 'admin') throw new Error('not an admin');
+      return data.user;
+    } catch (err) {
+      store.clear();
+      throw err;
+    }
   },
 
   async signOut() {

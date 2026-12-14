@@ -2,40 +2,59 @@ import { Router } from 'express';
 import { authenticate, requireRole, requireAdminLevel, requireApprovedAdmin } from '../../middleware/auth.js';
 import { validate } from '../../middleware/validate.js';
 import * as c from './admin.controller.js';
+import * as a from './adminAuth.controller.js';
+import { adminActive, requirePasswordChanged } from '../../middleware/adminGate.js';
+import rateLimit from 'express-rate-limit';
 const router = Router();
 // Bootstrap is intentionally public but self-locking (only works when no admin exists).
 router.post('/bootstrap', c.bootstrapAdmin);
-router.use(authenticate, requireRole('admin'), requireApprovedAdmin);
+router.use(authenticate, requireRole('admin'), requireApprovedAdmin, adminActive);
+
+/* Reachable while a temporary password is still in force — and nothing else is. */
+const changePasswordLimiter = rateLimit({ windowMs: 60_000, max: 10, standardHeaders: true, legacyHeaders: false,
+    keyGenerator: (req) => req.auth?.sub ?? req.ip });
+router.get('/session', a.adminSession);
+router.post('/change-password', changePasswordLimiter, validate(a.changePasswordSchema), a.adminChangePassword);
+
+router.use(requirePasswordChanged);
+
+/* ── Permission matrix (Admin requirements §3, §7) ───────────────────────────
+ * Enforced here on the backend; hiding a menu item is not security. Super
+ * passes every gate. Support: operations, no money. Finance: money, plus the
+ * read-only records it needs.
+ */
+const OPS = requireAdminLevel('support');
+const MONEY_READ = requireAdminLevel('support', 'finance');
 router.get('/overview', c.overview);
 router.get('/analytics', c.analytics);
 router.get('/wallets', requireAdminLevel('finance'), c.walletsOverview);
-router.get('/verifications', c.listVerificationQueue);
-router.post('/verifications/:id', validate(c.decideVerificationSchema), c.decideVerification);
-router.get('/users', c.listUsers);
-router.get('/deals', c.listDeals);
+router.get('/verifications', OPS, c.listVerificationQueue);
+router.post('/verifications/:id', OPS, validate(c.decideVerificationSchema), c.decideVerification);
+router.get('/users', MONEY_READ, c.listUsers);
+router.get('/deals', MONEY_READ, c.listDeals);
 router.post('/deals/:id/resolve', requireAdminLevel('finance'), validate(c.resolveDealSchema), c.resolveDeal);
 router.post('/users/:id/suspend', requireAdminLevel('support', 'finance'), validate(c.suspendSchema), c.suspendUser);
-router.get('/reviews', c.listReviews);
+router.get('/reviews', OPS, c.listReviews);
 router.post('/reviews/:id/moderate', requireAdminLevel('support'), c.moderateReview);
 router.post('/team/invite', requireAdminLevel(), validate(c.inviteAdminSchema), c.inviteAdmin);
 router.get('/team/pending', requireAdminLevel(), c.listPendingAdmins);
 router.post('/team/pending/:id/decide', requireAdminLevel(), validate(c.decideAdminApprovalSchema), c.decideAdminApproval);
 // The legacy campaign approval queue. Brands publish their own campaigns, so
 // nothing new arrives here; these clear the backlog that predates that change.
-router.get('/campaigns', c.listCampaignReviewQueue);
+router.get('/campaigns', OPS, c.listCampaignReviewQueue);
 router.post('/campaigns/:id/decide', requireAdminLevel('support'), validate(c.decideCampaignSchema), c.decideCampaign);
 /* ── Disputes ─────────────────────────────────────────────────────────────
  *
  * Reading the queue is open to any admin; moving a case and deciding it are
  * support and finance respectively — a determination moves escrow.
  */
-router.get('/disputes', c.listDisputes);
-router.get('/disputes/:id', c.getDispute);
+router.get('/disputes', MONEY_READ, c.listDisputes);
+router.get('/disputes/:id', MONEY_READ, c.getDispute);
 router.post('/disputes/:id/advance', requireAdminLevel('support'), validate(c.advanceDisputeSchema), c.advanceDisputeStage);
 router.post('/disputes/:id/decide', requireAdminLevel('finance'), validate(c.resolveDisputeSchema), c.decideDispute);
 
 /** Messages flagged for trying to take a collaboration off Marqueiver. */
-router.get('/flagged-messages', c.listFlaggedMessages);
+router.get('/flagged-messages', OPS, c.listFlaggedMessages);
 
 router.get('/audit', c.auditLog);
 router.get('/export/:kind', requireAdminLevel('finance'), c.exportData);

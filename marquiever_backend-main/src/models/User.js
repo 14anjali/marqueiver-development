@@ -19,6 +19,15 @@ const userSchema = new Schema({
     passwordHash: String,
     role: { type: String, enum: ['creator', 'brand', 'admin'], required: true, index: true },
     adminLevel: { type: String, enum: ['super', 'support', 'finance'] },
+    /**
+     * Admin account state. Only meaningful when role === 'admin'. An absent
+     * `adminStatus` is read as active, so existing admins are unaffected; only
+     * an explicit 'inactive' blocks access.
+     */
+    adminStatus: { type: String, enum: ['active', 'inactive'] },
+    /** Set while an admin holds a temporary password; cleared by changing it. */
+    mustChangePassword: { type: Boolean, default: false },
+    tempPasswordExpiresAt: Date,
     // Self-signup admin approval (Finance/Support only — Super is never
     // self-signed-up). Undefined/unused for creator/brand users and for
     // admins created via bootstrap or an existing super admin's Team invite

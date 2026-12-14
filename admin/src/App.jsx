@@ -3,6 +3,7 @@ import { AuthProvider } from './lib/auth';
 import Protected from './components/Protected';
 import LoginPage from './pages/LoginPage';
 import DashboardPage from './pages/DashboardPage';
+import ChangePasswordPage from './pages/ChangePasswordPage';
 
 /**
  * The admin app's routes.
@@ -25,6 +26,10 @@ export default function App() {
           <Route
             path="/admin/dashboard"
             element={<Protected><DashboardPage /></Protected>}
+          />
+          <Route
+            path="/admin/change-password"
+            element={<Protected allowPendingPasswordChange><ChangePasswordPage /></Protected>}
           />
           <Route path="*" element={<Navigate to="/admin/login" replace />} />
         </Routes>

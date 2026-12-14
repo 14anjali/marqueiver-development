@@ -32,6 +32,7 @@ export default function LoginPage() {
   const [fieldErrors, setFieldErrors] = useState({});
   const [formError, setFormError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [showPw, setShowPw] = useState(false);
 
   // Already signed in — sending them back to the login form is a dead end.
   if (status === 'authenticated') {
@@ -137,9 +138,10 @@ export default function LoginPage() {
 
             <div>
               <label htmlFor="admin-password" className="admin-label">Password</label>
+              <div className="relative">
               <input
                 id="admin-password"
-                type="password"
+                type={showPw ? 'text' : 'password'}
                 autoComplete="current-password"
                 className="admin-input"
                 placeholder="••••••••••••"
@@ -148,7 +150,18 @@ export default function LoginPage() {
                 disabled={busy}
                 aria-invalid={Boolean(fieldErrors.password)}
                 aria-describedby={fieldErrors.password ? 'admin-password-error' : undefined}
+                style={{ paddingRight: '4.5rem' }}
               />
+              <button
+                type="button"
+                onClick={() => setShowPw((v) => !v)}
+                aria-label={showPw ? 'Hide password' : 'Show password'}
+                aria-pressed={showPw}
+                className="absolute inset-y-0 right-3 text-xs font-semibold text-muted hover:text-ink"
+              >
+                {showPw ? 'Hide' : 'Show'}
+              </button>
+              </div>
               {fieldErrors.password && (
                 <p id="admin-password-error" className="admin-field-error">{fieldErrors.password}</p>
               )}

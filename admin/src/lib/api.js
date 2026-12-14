@@ -54,7 +54,33 @@ export class ApiError extends Error {
   }
 }
 
-async function request(path, { method = 'GET', body, auth = true } = {}) {
+/*
+  Token renewal. One in-flight refresh is shared by every request that hits a
+  401 at the same moment, so a burst of calls spends the refresh token once.
+  Uses the existing POST /api/auth/refresh; nothing new on the server.
+*/
+let inFlight = null;
+function renew() {
+  if (!store.refresh) return Promise.resolve(false);
+  if (!inFlight) {
+    inFlight = (async () => {
+      try {
+        const res = await fetch(`${BASE}/api/auth/refresh`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ refreshToken: store.refresh }),
+        });
+        const payload = await res.json().catch(() => null);
+        if (!res.ok || !payload?.data?.accessToken) return false;
+        store.save(payload.data);
+        return true;
+      } catch { return false; } finally { inFlight = null; }
+    })();
+  }
+  return inFlight;
+}
+
+async function request(path, { method = 'GET', body, auth = true, _retried = false } = {}) {
   const headers = { 'Content-Type': 'application/json' };
   if (auth && store.access) headers.Authorization = `Bearer ${store.access}`;
 
@@ -78,6 +104,11 @@ async function request(path, { method = 'GET', body, auth = true } = {}) {
 
   let payload = null;
   try { payload = await res.json(); } catch { /* an empty or non-JSON body */ }
+
+  // An expired access token: renew once, silently, and retry the call.
+  if (res.status === 401 && auth && !_retried && (await renew())) {
+    return request(path, { method, body, auth, _retried: true });
+  }
 
   if (!res.ok || payload?.ok === false) {
     const err = payload?.error ?? {};
@@ -106,6 +137,15 @@ export const api = {
 
   /** Who the server says this session belongs to. The client asserts nothing. */
   me: () => request('/api/auth/me'),
+
+  /** The admin's own state — level, status, mustChangePassword — from the database. */
+  session: () => request('/api/admin/session'),
+
+  changePassword: (currentPassword, newPassword) =>
+    request('/api/admin/change-password', {
+      method: 'POST',
+      body: { currentPassword, newPassword },
+    }),
 
   logout: () => request('/api/auth/logout', { method: 'POST' }),
 };

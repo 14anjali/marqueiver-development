@@ -11,7 +11,7 @@ import { recordAudit } from '../../middleware/audit.js';
 import { notify } from '../notifications/notifications.service.js';
 import { signAccess, signRefresh } from '../../utils/tokens.js';
 /** Platform overview dashboard (proposal §5.3). */
-export const overview = catchAsync(async (_req, res) => {
+export const overview = catchAsync(async (req, res) => {
     const [totalUsers, creators, brands, activeDeals, openDisputes, verifQueue, gmvAgg] = await Promise.all([
         User.countDocuments(),
         User.countDocuments({ role: 'creator' }),
@@ -28,7 +28,9 @@ export const overview = catchAsync(async (_req, res) => {
     ]);
     ok(res, {
         totalUsers, creators, brands, activeDeals, openDisputes,
-        verificationQueue: verifQueue, gmv: gmvAgg[0]?.gmv ?? 0,
+        verificationQueue: verifQueue,
+        // Support Admin never sees financial figures (requirements §3.3, §6.1).
+        ...(req.auth.adminLevel === 'support' ? {} : { gmv: gmvAgg[0]?.gmv ?? 0 }),
     });
 });
 /**
@@ -36,7 +38,7 @@ export const overview = catchAsync(async (_req, res) => {
  * All series are real aggregations grouped by calendar month from actual
  * document timestamps — no synthetic data points.
  */
-export const analytics = catchAsync(async (_req, res) => {
+export const analytics = catchAsync(async (req, res) => {
     const byMonth = (Model, match, sumField) => Model.aggregate([
         { $match: match },
         { $group: { _id: { y: { $year: '$createdAt' }, m: { $month: '$createdAt' } }, value: sumField ? { $sum: `$${sumField}` } : { $sum: 1 } } },
@@ -56,9 +58,12 @@ export const analytics = catchAsync(async (_req, res) => {
     ok(res, {
         usersByMonth: shape(usersByMonth),
         dealsByMonth: shape(dealsByMonth),
-        gmvByMonth: shape(gmvByMonth),
         dealsByState: dealsByState.map((d) => ({ state: d._id, count: d.count })),
-        transactionsByType: txnsByType.map((t) => ({ type: t._id, total: t.total, count: t.count })),
+        // Money series are Finance/Super only; Support receives operational analytics.
+        ...(req.auth.adminLevel === 'support' ? {} : {
+            gmvByMonth: shape(gmvByMonth),
+            transactionsByType: txnsByType.map((t) => ({ type: t._id, total: t.total, count: t.count })),
+        }),
         roleSplit: roleSplit.map((r) => ({ role: r._id, count: r.count })),
     });
 });
@@ -259,6 +264,13 @@ export const auditLog = catchAsync(async (req, res) => {
         filter.action = req.query.action;
     if (req.query.entityType)
         filter.entityType = req.query.entityType;
+    // Each admin type sees only the logs its role may (requirements §7.15).
+    const FIN = /^(dispute\.|deal\.resolve|payment\.|payout\.|export\.|refund\.)/;
+    if (!filter.action && req.auth.adminLevel === 'support') {
+        filter.action = { $not: new RegExp(`^(admin\\.|${FIN.source.slice(1)})`) };
+    } else if (!filter.action && req.auth.adminLevel === 'finance') {
+        filter.action = FIN;
+    }
     ok(res, await AdminAuditLog.find(filter).sort({ createdAt: -1 }).limit(500).lean());
 });
 /** CSV export for finance/ops (proposal §5.3). */
