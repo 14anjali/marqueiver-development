@@ -131,7 +131,7 @@ test('only Super passes the management gate; Support and Finance are refused', {
 
 test('every management route is behind the Super gate; only /me/ routes admit others', () => {
   const routes = src('modules/admin/admin.routes.js');
-  const lines = routes.split('\n').filter((l) => l.includes("'/management/"));
+  const lines = routes.split('\n').filter((l) => /'\/management\/(admins|role-requests)/.test(l));
   assert.ok(lines.length >= 9);
   for (const l of lines) assert.match(l, /SUPER/, l);
   for (const l of routes.split('\n').filter((x) => x.includes("'/me/role-requests"))) assert.match(l, /NON_SUPER/, l);

@@ -8,6 +8,10 @@ import AdminManagementPage from './pages/AdminManagementPage';
 import AdminDetailPage from './pages/AdminDetailPage';
 import RoleRequestsPage from './pages/RoleRequestsPage';
 import ProfilePage from './pages/ProfilePage';
+import CreatorsPage from './pages/CreatorsPage';
+import CreatorDetailPage from './pages/CreatorDetailPage';
+import UsersPage from './pages/UsersPage';
+import UserDetailPage from './pages/UserDetailPage';
 
 /**
  * The admin app's routes.
@@ -35,6 +39,11 @@ export default function App() {
           <Route path="/admin/admin-management" element={<Protected allow={[]}><AdminManagementPage /></Protected>} />
           <Route path="/admin/admin-management/role-requests" element={<Protected allow={[]}><RoleRequestsPage /></Protected>} />
           <Route path="/admin/admin-management/:id" element={<Protected allow={[]}><AdminDetailPage /></Protected>} />
+          {/* Support and Finance read; Super passes every level check. The API enforces the same. */}
+          <Route path="/admin/users" element={<Protected allow={['support', 'finance']}><UsersPage /></Protected>} />
+          <Route path="/admin/users/account/:id" element={<Protected allow={['support', 'finance']}><UserDetailPage /></Protected>} />
+          <Route path="/admin/users/creators" element={<Protected allow={['support', 'finance']}><CreatorsPage /></Protected>} />
+          <Route path="/admin/users/creators/:id" element={<Protected allow={['support', 'finance']}><CreatorDetailPage /></Protected>} />
           <Route path="/admin/profile" element={<Protected><ProfilePage /></Protected>} />
           <Route
             path="/admin/change-password"
