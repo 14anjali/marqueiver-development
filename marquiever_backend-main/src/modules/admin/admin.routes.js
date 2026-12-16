@@ -4,7 +4,10 @@ import { validate } from '../../middleware/validate.js';
 import * as c from './admin.controller.js';
 import * as a from './adminAuth.controller.js';
 import { adminActive, requirePasswordChanged } from '../../middleware/adminGate.js';
+import * as um from './userManagement.controller.js';
 import * as t from './adminTeam.controller.js';
+import * as d from './dashboard.controller.js';
+import * as cm from './creatorManagement.controller.js';
 import rateLimit from 'express-rate-limit';
 const router = Router();
 // Bootstrap is intentionally public but self-locking (only works when no admin exists).
@@ -26,6 +29,8 @@ router.use(requirePasswordChanged);
  */
 const OPS = requireAdminLevel('support');
 const MONEY_READ = requireAdminLevel('support', 'finance');
+/* Dashboard (Module 03): open to every admin level; the response is built for the caller's level. */
+router.get('/dashboard', d.getDashboard);
 router.get('/overview', c.overview);
 router.get('/analytics', c.analytics);
 router.get('/wallets', requireAdminLevel('finance'), c.walletsOverview);
@@ -78,6 +83,21 @@ const NON_SUPER = requireAdminLevel('support', 'finance');
 router.get('/me/role-requests', NON_SUPER, t.myRoleRequests);
 router.post('/me/role-requests', NON_SUPER, validate(t.roleRequestSchema), t.submitRoleRequest);
 router.post('/me/role-requests/:id/cancel', NON_SUPER, t.cancelMyRoleRequest);
+
+/* ── User Management (Module 04) ─────────────────────────────────────────────
+ * Read: Support and Finance (Finance gets a reduced view; see the controller).
+ * Status changes: Support only, plus Super who passes every gate. Finance is read-only.
+ */
+router.get('/management/users', MONEY_READ, um.listUsers);
+router.get('/management/users/:id', MONEY_READ, um.getUser);
+router.post('/management/users/:id/status', requireAdminLevel('support'), validate(um.setStatusSchema), um.setUserStatus);
+
+/* ── Creator Management (Module 05) ──────────────────────────────────────────
+ * Read: Support and Finance (Finance gets a reduced view). Status changes reuse the
+ * Module 04 route above; there is no second write path.
+ */
+router.get('/management/creators', MONEY_READ, cm.listCreators);
+router.get('/management/creators/:id', MONEY_READ, cm.getCreator);
 
 router.get('/audit', c.auditLog);
 router.get('/export/:kind', requireAdminLevel('finance'), c.exportData);

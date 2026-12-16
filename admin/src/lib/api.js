@@ -157,6 +157,12 @@ export const api = {
       body: { currentPassword, newPassword },
     }),
 
+  /** The dashboard, built server-side for the caller's level. */
+  dashboard: (params = {}) => {
+    const q = new URLSearchParams(Object.entries(params).filter(([, v]) => v !== '' && v != null)).toString();
+    return request(`/api/admin/dashboard${q ? `?${q}` : ''}`);
+  },
+
   /* ── Admin Management (Module 02). Super Admin only, except the /me routes. ── */
   listAdmins: (params = {}) => {
     const q = new URLSearchParams(Object.entries(params).filter(([, v]) => v !== '' && v != null)).toString();
@@ -179,6 +185,22 @@ export const api = {
   submitRoleRequest: (requestedLevel, reason) =>
     request('/api/admin/me/role-requests', { method: 'POST', body: { requestedLevel, reason } }),
   cancelRoleRequest: (id) => request(`/api/admin/me/role-requests/${id}/cancel`, { method: 'POST' }),
+
+  /* ── User Management (Module 04). Creators and brands. ── */
+  listUsers: (params = {}) => {
+    const q = new URLSearchParams(Object.entries(params).filter(([, v]) => v !== '' && v != null)).toString();
+    return requestWithMeta(`/api/admin/management/users${q ? `?${q}` : ''}`);
+  },
+  getUser: (id) => request(`/api/admin/management/users/${id}`),
+  setUserStatus: (id, status, reason) =>
+    request(`/api/admin/management/users/${id}/status`, { method: 'POST', body: { status, reason: reason || undefined } }),
+
+  /* ── Creator Management (Module 05). Status changes reuse setUserStatus above. ── */
+  listCreators: (params = {}) => {
+    const q = new URLSearchParams(Object.entries(params).filter(([, v]) => v !== '' && v != null)).toString();
+    return requestWithMeta(`/api/admin/management/creators${q ? `?${q}` : ''}`);
+  },
+  getCreator: (id) => request(`/api/admin/management/creators/${id}`),
 
   logout: () => request('/api/auth/logout', { method: 'POST' }),
 };

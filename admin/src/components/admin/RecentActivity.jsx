@@ -41,7 +41,7 @@ const KIND = {
   completed: { icon: IconVerifications, className: 'bg-jade-50 text-jade-700' },
 };
 
-export default function RecentActivity({ items = [], loading = false, error = null }) {
+export default function RecentActivity({ items = [], loading = false, error = null, auditHref = '/admin/audit-logs' }) {
   const empty = !loading && !error && items.length === 0;
 
   return (
@@ -51,10 +51,12 @@ export default function RecentActivity({ items = [], loading = false, error = nu
           <h2 className="admin-section-title">Recent Activity</h2>
           <p className="admin-section-sub">The latest events across the platform.</p>
         </div>
-        <Link to="/admin/audit-logs" className="admin-link-cta shrink-0">
+        {auditHref && (
+          <Link to={auditHref} className="admin-link-cta shrink-0">
           Audit Logs
           <IconArrowRight className="w-4 h-4" />
         </Link>
+        )}
       </div>
 
       {error && <p role="alert" className="admin-error mt-4">{error}</p>}
