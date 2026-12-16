@@ -8,6 +8,7 @@ import * as um from './userManagement.controller.js';
 import * as t from './adminTeam.controller.js';
 import * as d from './dashboard.controller.js';
 import * as cm from './creatorManagement.controller.js';
+import * as bm from './brandManagement.controller.js';
 import rateLimit from 'express-rate-limit';
 const router = Router();
 // Bootstrap is intentionally public but self-locking (only works when no admin exists).
@@ -98,6 +99,13 @@ router.post('/management/users/:id/status', requireAdminLevel('support'), valida
  */
 router.get('/management/creators', MONEY_READ, cm.listCreators);
 router.get('/management/creators/:id', MONEY_READ, cm.getCreator);
+
+/* ── Brand Management (Module 06) ────────────────────────────────────────────
+ * Read: Support and Finance (Finance gets a reduced view). Status changes reuse the
+ * Module 04 route above; there is no second write path.
+ */
+router.get('/management/brands', MONEY_READ, bm.listBrands);
+router.get('/management/brands/:id', MONEY_READ, bm.getBrand);
 
 router.get('/audit', c.auditLog);
 router.get('/export/:kind', requireAdminLevel('finance'), c.exportData);

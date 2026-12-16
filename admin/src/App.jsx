@@ -10,6 +10,8 @@ import RoleRequestsPage from './pages/RoleRequestsPage';
 import ProfilePage from './pages/ProfilePage';
 import CreatorsPage from './pages/CreatorsPage';
 import CreatorDetailPage from './pages/CreatorDetailPage';
+import BrandsPage from './pages/BrandsPage';
+import BrandDetailPage from './pages/BrandDetailPage';
 import UsersPage from './pages/UsersPage';
 import UserDetailPage from './pages/UserDetailPage';
 
@@ -44,6 +46,8 @@ export default function App() {
           <Route path="/admin/users/account/:id" element={<Protected allow={['support', 'finance']}><UserDetailPage /></Protected>} />
           <Route path="/admin/users/creators" element={<Protected allow={['support', 'finance']}><CreatorsPage /></Protected>} />
           <Route path="/admin/users/creators/:id" element={<Protected allow={['support', 'finance']}><CreatorDetailPage /></Protected>} />
+          <Route path="/admin/users/brands" element={<Protected allow={['support', 'finance']}><BrandsPage /></Protected>} />
+          <Route path="/admin/users/brands/:id" element={<Protected allow={['support', 'finance']}><BrandDetailPage /></Protected>} />
           <Route path="/admin/profile" element={<Protected><ProfilePage /></Protected>} />
           <Route
             path="/admin/change-password"

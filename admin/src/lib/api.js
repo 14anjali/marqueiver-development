@@ -202,5 +202,12 @@ export const api = {
   },
   getCreator: (id) => request(`/api/admin/management/creators/${id}`),
 
+  /* ── Brand Management (Module 06). Status changes reuse setUserStatus above. ── */
+  listBrands: (params = {}) => {
+    const q = new URLSearchParams(Object.entries(params).filter(([, v]) => v !== '' && v != null)).toString();
+    return requestWithMeta(`/api/admin/management/brands${q ? `?${q}` : ''}`);
+  },
+  getBrand: (id) => request(`/api/admin/management/brands/${id}`),
+
   logout: () => request('/api/auth/logout', { method: 'POST' }),
 };
