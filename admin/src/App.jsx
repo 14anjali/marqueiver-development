@@ -15,11 +15,13 @@ import CreatorsPage from './pages/CreatorsPage';
 import CreatorDetailPage from './pages/CreatorDetailPage';
 import BrandsPage from './pages/BrandsPage';
 import BrandDetailPage from './pages/BrandDetailPage';
+import VerificationsPage from './pages/VerificationsPage';
+import VerificationReviewPage from './pages/VerificationReviewPage';
 import UsersPage from './pages/UsersPage';
 import UserDetailPage from './pages/UserDetailPage';
 
 /** Menu paths that have a real screen. Every other menu path gets the placeholder. */
-const BUILT = new Set(['/admin/dashboard', '/admin/users', '/admin/users/creators', '/admin/users/brands', '/admin/admin-management']);
+const BUILT = new Set(['/admin/dashboard', '/admin/users', '/admin/users/creators', '/admin/users/brands', '/admin/admin-management', '/admin/verifications']);
 
 /**
  * The admin app's routes.
@@ -58,6 +60,8 @@ export default function App() {
             <Route path="/admin/users/creators/:id" element={<Protected allow={['support', 'finance']}><CreatorDetailPage /></Protected>} />
             <Route path="/admin/users/brands" element={<Protected allow={['support', 'finance']}><BrandsPage /></Protected>} />
             <Route path="/admin/users/brands/:id" element={<Protected allow={['support', 'finance']}><BrandDetailPage /></Protected>} />
+            <Route path="/admin/verifications" element={<Protected allow={['support']}><VerificationsPage /></Protected>} />
+            <Route path="/admin/verifications/:id" element={<Protected allow={['support']}><VerificationReviewPage /></Protected>} />
             <Route path="/admin/profile" element={<ProfilePage />} />
             {/* Menu entries whose modules are not built yet: an honest "not built" page, not a bounce to login. */}
             {NAV_FLAT.filter((n) => !BUILT.has(n.path)).map((n) => (

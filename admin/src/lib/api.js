@@ -209,5 +209,29 @@ export const api = {
   },
   getBrand: (id) => request(`/api/admin/management/brands/${id}`),
 
+  /* ── Verification & Approval (Module 07) ── */
+  verificationSummary: () => request('/api/admin/management/verifications/summary'),
+  listVerifications: (params = {}) => {
+    const q = new URLSearchParams(Object.entries(params).filter(([, v]) => v !== '' && v != null)).toString();
+    return requestWithMeta(`/api/admin/management/verifications${q ? `?${q}` : ''}`);
+  },
+  getVerification: (id) => request(`/api/admin/management/verifications/${id}`),
+  decideVerification: (id, decision, reason) =>
+    request(`/api/admin/management/verifications/${id}/decision`, { method: 'POST', body: { decision, reason: reason || undefined } }),
+  /** A private document, fetched with the admin's token and returned as a Blob; the browser never gets a storage address. */
+  fetchVerificationDocument: async (id, index, _retried = false) => {
+    let res;
+    try {
+      res = await fetch(`${BASE}/api/admin/management/verifications/${id}/documents/${index}`, { headers: store.access ? { Authorization: `Bearer ${store.access}` } : {} });
+    } catch { throw new ApiError('Could not reach the server. Check your connection and try again.', { code: 'NETWORK' }); }
+    if (res.status === 401 && !_retried && (await renew())) return api.fetchVerificationDocument(id, index, true);
+    if (!res.ok) {
+      let msg = 'The document could not be opened.';
+      try { msg = (await res.json())?.error?.message || msg; } catch { /* not JSON */ }
+      throw new ApiError(msg, { status: res.status });
+    }
+    return { blob: await res.blob(), type: res.headers.get('content-type') || '' };
+  },
+
   logout: () => request('/api/auth/logout', { method: 'POST' }),
 };

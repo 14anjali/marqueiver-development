@@ -9,6 +9,7 @@ import * as t from './adminTeam.controller.js';
 import * as d from './dashboard.controller.js';
 import * as cm from './creatorManagement.controller.js';
 import * as bm from './brandManagement.controller.js';
+import * as vr from './verificationReview.controller.js';
 import rateLimit from 'express-rate-limit';
 const router = Router();
 // Bootstrap is intentionally public but self-locking (only works when no admin exists).
@@ -106,6 +107,16 @@ router.get('/management/creators/:id', MONEY_READ, cm.getCreator);
  */
 router.get('/management/brands', MONEY_READ, bm.listBrands);
 router.get('/management/brands/:id', MONEY_READ, bm.getBrand);
+
+/* ── Verification & Approval (Module 07) ─────────────────────────────────────
+ * Support and Super only (approved matrix: Finance has no verification access). The legacy
+ * `/verifications` queue above is kept untouched; this is the reviewed, atomic path.
+ */
+router.get('/management/verifications/summary', OPS, vr.getSummary);
+router.get('/management/verifications', OPS, vr.listVerifications);
+router.get('/management/verifications/:id', OPS, vr.getVerification);
+router.get('/management/verifications/:id/documents/:index', OPS, vr.getDocument);
+router.post('/management/verifications/:id/decision', OPS, validate(vr.decisionSchema), vr.decideVerification);
 
 router.get('/audit', c.auditLog);
 router.get('/export/:kind', requireAdminLevel('finance'), c.exportData);
