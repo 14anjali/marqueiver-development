@@ -1,4 +1,7 @@
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { BrowserRouter, Navigate, Outlet, Route, Routes } from 'react-router-dom';
+import { NAV_FLAT } from './lib/nav';
+import AdminLayout from './components/admin/AdminLayout';
+import PlaceholderPage from './pages/PlaceholderPage';
 import { AuthProvider } from './lib/auth';
 import Protected from './components/Protected';
 import LoginPage from './pages/LoginPage';
@@ -14,6 +17,9 @@ import BrandsPage from './pages/BrandsPage';
 import BrandDetailPage from './pages/BrandDetailPage';
 import UsersPage from './pages/UsersPage';
 import UserDetailPage from './pages/UserDetailPage';
+
+/** Menu paths that have a real screen. Every other menu path gets the placeholder. */
+const BUILT = new Set(['/admin/dashboard', '/admin/users', '/admin/users/creators', '/admin/users/brands', '/admin/admin-management']);
 
 /**
  * The admin app's routes.
@@ -34,25 +40,31 @@ export default function App() {
           <Route path="/admin" element={<Navigate to="/admin/login" replace />} />
           <Route path="/admin/login" element={<LoginPage />} />
           <Route
-            path="/admin/dashboard"
-            element={<Protected><DashboardPage /></Protected>}
-          />
-          {/* Super Admin only: `allow={[]}` admits no other level. The API enforces it as well. */}
-          <Route path="/admin/admin-management" element={<Protected allow={[]}><AdminManagementPage /></Protected>} />
-          <Route path="/admin/admin-management/role-requests" element={<Protected allow={[]}><RoleRequestsPage /></Protected>} />
-          <Route path="/admin/admin-management/:id" element={<Protected allow={[]}><AdminDetailPage /></Protected>} />
-          {/* Support and Finance read; Super passes every level check. The API enforces the same. */}
-          <Route path="/admin/users" element={<Protected allow={['support', 'finance']}><UsersPage /></Protected>} />
-          <Route path="/admin/users/account/:id" element={<Protected allow={['support', 'finance']}><UserDetailPage /></Protected>} />
-          <Route path="/admin/users/creators" element={<Protected allow={['support', 'finance']}><CreatorsPage /></Protected>} />
-          <Route path="/admin/users/creators/:id" element={<Protected allow={['support', 'finance']}><CreatorDetailPage /></Protected>} />
-          <Route path="/admin/users/brands" element={<Protected allow={['support', 'finance']}><BrandsPage /></Protected>} />
-          <Route path="/admin/users/brands/:id" element={<Protected allow={['support', 'finance']}><BrandDetailPage /></Protected>} />
-          <Route path="/admin/profile" element={<Protected><ProfilePage /></Protected>} />
-          <Route
             path="/admin/change-password"
             element={<Protected allowPendingPasswordChange><ChangePasswordPage /></Protected>}
           />
+
+          {/* Everything below shares one layout (sidebar + header) that stays mounted between pages. */}
+          <Route element={<Protected><AdminLayout><Outlet /></AdminLayout></Protected>}>
+            <Route path="/admin/dashboard" element={<DashboardPage />} />
+            {/* Super Admin only: `allow={[]}` admits no other level. The API enforces it as well. */}
+            <Route path="/admin/admin-management" element={<Protected allow={[]}><AdminManagementPage /></Protected>} />
+            <Route path="/admin/admin-management/role-requests" element={<Protected allow={[]}><RoleRequestsPage /></Protected>} />
+            <Route path="/admin/admin-management/:id" element={<Protected allow={[]}><AdminDetailPage /></Protected>} />
+            {/* Support and Finance read; Super passes every level check. The API enforces the same. */}
+            <Route path="/admin/users" element={<Protected allow={['support', 'finance']}><UsersPage /></Protected>} />
+            <Route path="/admin/users/account/:id" element={<Protected allow={['support', 'finance']}><UserDetailPage /></Protected>} />
+            <Route path="/admin/users/creators" element={<Protected allow={['support', 'finance']}><CreatorsPage /></Protected>} />
+            <Route path="/admin/users/creators/:id" element={<Protected allow={['support', 'finance']}><CreatorDetailPage /></Protected>} />
+            <Route path="/admin/users/brands" element={<Protected allow={['support', 'finance']}><BrandsPage /></Protected>} />
+            <Route path="/admin/users/brands/:id" element={<Protected allow={['support', 'finance']}><BrandDetailPage /></Protected>} />
+            <Route path="/admin/profile" element={<ProfilePage />} />
+            {/* Menu entries whose modules are not built yet: an honest "not built" page, not a bounce to login. */}
+            {NAV_FLAT.filter((n) => !BUILT.has(n.path)).map((n) => (
+              <Route key={n.path} path={n.path}
+                element={<Protected allow={n.levels}><PlaceholderPage /></Protected>} />
+            ))}
+          </Route>
           <Route path="*" element={<Navigate to="/admin/login" replace />} />
         </Routes>
       </AuthProvider>

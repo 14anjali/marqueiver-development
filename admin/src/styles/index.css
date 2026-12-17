@@ -98,6 +98,116 @@
     @apply inline-flex items-center rounded-full bg-brand-50 px-3 py-1
            text-[12px] font-semibold tracking-wide text-brand-700;
   }
+
+  /* Dashboard surfaces. The dashboard components were written against these names. */
+  .admin-surface {
+    @apply rounded-xl3 border border-line bg-white shadow-card;
+  }
+  .admin-section-title {
+    @apply font-display font-bold text-[15px] text-ink;
+  }
+  .admin-section-sub {
+    @apply mt-0.5 text-[12.5px] text-muted leading-snug;
+  }
+  .admin-stat {
+    @apply font-display font-extrabold text-[1.65rem] leading-none tracking-tight text-ink tabular-nums;
+  }
+  .admin-tnum {
+    @apply tabular-nums;
+  }
+  .admin-skeleton {
+    @apply animate-pulse rounded-lg bg-lilac;
+  }
+  .admin-badge {
+    @apply inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11.5px] font-semibold;
+  }
+  .admin-badge-good { @apply bg-jade-50 text-jade-700; }
+  .admin-badge-warn { @apply bg-amber-50 text-amber-800; }
+  .admin-badge-bad { @apply bg-rose-50 text-rose-700; }
+  .admin-badge-brand { @apply bg-brand-50 text-brand-700; }
+  .admin-badge-neutral { @apply bg-lilac text-ink-soft; }
+
+  /* ── Shell: navigation ───────────────────────────────────────────────── */
+  .admin-nav-item {
+    @apply relative flex items-center gap-3 rounded-xl2 px-3 py-2.5 text-[13.5px] font-medium
+           text-ink-soft transition-colors duration-150 hover:bg-lilac hover:text-ink;
+  }
+  .admin-nav-item[aria-current='page'] {
+    @apply bg-brand-50 text-brand-700 font-semibold;
+  }
+  /* The active marker is the brand's pink, so "where am I" is read from the edge of the rail. */
+  .admin-nav-item[aria-current='page']::before,
+  .admin-nav-child[aria-current='page']::before {
+    content: '';
+    @apply absolute left-0 top-2 bottom-2 w-[3px] rounded-r-full bg-pink-500;
+  }
+  .admin-nav-child {
+    @apply relative block rounded-xl2 py-2 pl-11 pr-3 text-[13px] text-muted
+           transition-colors duration-150 hover:bg-lilac hover:text-ink;
+  }
+  .admin-nav-child[aria-current='page'] {
+    @apply bg-brand-50 text-brand-700 font-semibold;
+  }
+  .admin-scroll { scrollbar-width: thin; scrollbar-color: #DDD6FE transparent; }
+
+  /* ── Page frame ──────────────────────────────────────────────────────── */
+  .admin-page-title {
+    @apply font-display font-extrabold text-display-sm tracking-tight text-ink;
+  }
+  .admin-page-sub { @apply mt-1.5 text-[14px] text-muted leading-relaxed max-w-prose; }
+
+  /* ── Buttons ─────────────────────────────────────────────────────────── */
+  .admin-btn-danger {
+    @apply rounded-xl2 border border-rose-200 bg-rose-50 px-4 py-2.5 text-sm font-semibold
+           text-rose-700 transition hover:bg-rose-100;
+  }
+  .admin-btn-sm { @apply !py-1.5 !px-3 !text-[13px]; }
+
+  /* ── Tabs ────────────────────────────────────────────────────────────── */
+  .admin-tabs { @apply flex gap-1 overflow-x-auto border-b border-line mb-6 admin-scroll; }
+  .admin-tab {
+    @apply relative shrink-0 px-4 py-3 text-[13.5px] font-semibold text-muted
+           transition-colors hover:text-ink;
+  }
+  .admin-tab[aria-selected='true'] { @apply text-brand-700; }
+  .admin-tab[aria-selected='true']::after {
+    content: '';
+    @apply absolute left-3 right-3 -bottom-px h-[2px] rounded-full bg-brand-600;
+  }
+
+  /* ── Data tables. Every module's table inherits this from its container. ── */
+  .admin-panel table, .admin-surface table { @apply w-full text-left text-[13.5px] border-collapse; }
+  .admin-panel table thead th, .admin-surface table thead th {
+    @apply bg-lilac/60 text-[11px] font-semibold uppercase tracking-wider text-muted
+           whitespace-nowrap border-b border-line;
+  }
+  .admin-panel table tbody tr, .admin-surface table tbody tr { @apply transition-colors; }
+  .admin-panel table tbody tr:hover, .admin-surface table tbody tr:hover { @apply bg-lilac/40; }
+  .admin-panel table td, .admin-surface table td { @apply text-ink-soft; }
+  .admin-panel table a, .admin-surface table a {
+    @apply font-semibold text-ink no-underline hover:text-brand-700 hover:underline;
+  }
+
+  /* ── Detail pages ────────────────────────────────────────────────────── */
+  .admin-kv { @apply flex justify-between gap-4 py-2.5 border-b border-line/70 last:border-0 text-[13.5px]; }
+  .admin-kv dt { @apply text-muted shrink-0; }
+  .admin-kv dd { @apply text-ink text-right break-words min-w-0; }
+  .admin-card-title { @apply font-display font-bold text-[15px] text-ink mb-3; }
+
+  .admin-timeline { @apply relative space-y-5 pl-5 before:absolute before:left-[5px] before:top-1.5 before:bottom-1.5 before:w-px before:bg-line; }
+  .admin-timeline > li { @apply relative; }
+  .admin-timeline > li::before {
+    content: '';
+    @apply absolute -left-5 top-1.5 h-[11px] w-[11px] rounded-full border-2 border-brand-400 bg-white;
+  }
+
+  /* ── Dialogs ─────────────────────────────────────────────────────────── */
+  .admin-overlay { @apply fixed inset-0 z-50 grid place-items-center bg-ink/45 backdrop-blur-[2px] px-4; }
+  .admin-dialog { @apply w-full max-w-md rounded-xl3 bg-white border border-line shadow-lifted p-6 sm:p-7 max-h-[90dvh] overflow-y-auto; }
+
+  .admin-link-cta {
+    @apply inline-flex items-center gap-1 text-[13px] font-semibold text-brand-700 hover:underline;
+  }
 }
 
 /* The wordmark gradient, matched to the public app's logo treatment. */

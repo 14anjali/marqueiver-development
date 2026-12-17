@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { NAV, groupFor } from '../../lib/nav';
+import { NAV, groupFor, visibleTo } from '../../lib/nav';
+import { useAuth } from '../../lib/auth';
 import { IconChevron, IconClose } from '../icons';
 
 /**
@@ -27,6 +28,8 @@ import { IconChevron, IconClose } from '../icons';
  */
 export default function AdminSidebar({ onNavigate, onClose }) {
   const { pathname } = useLocation();
+  const { admin } = useAuth();
+  const items = NAV.filter((i) => visibleTo(i, admin?.adminLevel));
 
   /*
     Which group the current route forces open. `groupFor` rather than `parentOf`,
@@ -86,7 +89,7 @@ export default function AdminSidebar({ onNavigate, onClose }) {
         aria-label="Admin sections"
         className="admin-scroll flex-1 overflow-y-auto px-3 py-4 space-y-0.5"
       >
-        {NAV.map((item) => {
+        {items.map((item) => {
           const Icon = item.icon;
 
           if (!item.children) {

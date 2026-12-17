@@ -82,15 +82,11 @@ export default function AdminHeader({ onOpenNav }) {
           {context.length > 0 && (
             <nav aria-label="Breadcrumb" className="flex items-center gap-1 text-[11.5px] text-muted">
               {context.map((node) => (
-                <Link
-                  key={node.path}
-                  to={node.path}
-                  className="hover:text-ink-soft transition-colors truncate"
-                >
-                  {node.label}
-                </Link>
+                <span key={node.path} className="flex items-center gap-1 min-w-0">
+                  <Link to={node.path} className="hover:text-ink-soft transition-colors truncate">{node.label}</Link>
+                  <IconChevron className="w-3 h-3 shrink-0" />
+                </span>
               ))}
-              <IconChevron className="w-3 h-3 shrink-0" />
             </nav>
           )}
           <h1 className="font-display font-bold text-[15px] text-ink tracking-tight truncate">
@@ -168,14 +164,25 @@ export default function AdminHeader({ onOpenNav }) {
                 </div>
 
                 <Link
-                  to="/admin/admin-management"
+                  to="/admin/profile"
                   role="menuitem"
                   className="flex items-center gap-2 px-3.5 py-2 text-[13px] text-ink-soft
                              hover:bg-lilac hover:text-ink transition-colors"
                 >
                   <IconAdminTeam className="w-4 h-4" />
-                  Admin Team
+                  My account
                 </Link>
+                {admin?.adminLevel === 'super' && (
+                  <Link
+                    to="/admin/admin-management"
+                    role="menuitem"
+                    className="flex items-center gap-2 px-3.5 py-2 text-[13px] text-ink-soft
+                               hover:bg-lilac hover:text-ink transition-colors"
+                  >
+                    <IconAdminTeam className="w-4 h-4" />
+                    Admin Team
+                  </Link>
+                )}
 
                 <button
                   type="button"

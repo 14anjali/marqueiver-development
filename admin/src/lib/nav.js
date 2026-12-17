@@ -48,7 +48,7 @@ export const NAV = [
 
   {
     label: 'Users',
-    path: '/admin/users',
+    path: '/admin/users', levels: ['support', 'finance'],
     icon: IconUsers,
     blurb: 'Creator and brand accounts on the platform.',
     children: [
@@ -57,14 +57,14 @@ export const NAV = [
     ],
   },
 
-  { label: 'Campaigns', path: '/admin/campaigns', icon: IconCampaigns },
-  { label: 'Collaborations', path: '/admin/collaborations', icon: IconCollaborations },
-  { label: 'Verifications', path: '/admin/verifications', icon: IconVerifications },
-  { label: 'Reviews', path: '/admin/reviews', icon: IconReviews },
+  { label: 'Campaigns', path: '/admin/campaigns', levels: ['support'], icon: IconCampaigns },
+  { label: 'Collaborations', path: '/admin/collaborations', levels: ['support', 'finance'], icon: IconCollaborations },
+  { label: 'Verifications', path: '/admin/verifications', levels: ['support'], icon: IconVerifications },
+  { label: 'Reviews', path: '/admin/reviews', levels: ['support'], icon: IconReviews },
 
   {
     label: 'Messages',
-    path: '/admin/messages',
+    path: '/admin/messages', levels: ['support'],
     icon: IconMessages,
     blurb: 'Conversations between brands and creators.',
     children: [
@@ -72,11 +72,11 @@ export const NAV = [
     ],
   },
 
-  { label: 'Disputes', path: '/admin/disputes', icon: IconDisputes },
+  { label: 'Disputes', path: '/admin/disputes', levels: ['support', 'finance'], icon: IconDisputes },
 
   {
     label: 'Finance',
-    path: '/admin/finance',
+    path: '/admin/finance', levels: ['finance'],
     icon: IconFinance,
     blurb: 'Escrow, wallets, transactions and payouts.',
     children: [
@@ -91,7 +91,7 @@ export const NAV = [
 
   {
     label: 'Platform Management',
-    path: '/admin/platform-management',
+    path: '/admin/platform-management', levels: ['support'],
     icon: IconPlatform,
     blurb: 'Public content: help articles and the blog.',
     children: [
@@ -100,8 +100,22 @@ export const NAV = [
     ],
   },
 
-  { label: 'Admin Team', path: '/admin/admin-management', icon: IconAdminTeam },
+  { label: 'Admin Team', path: '/admin/admin-management', levels: [], icon: IconAdminTeam },
   { label: 'Audit Logs', path: '/admin/audit-logs', icon: IconAudit },
+];
+
+/**
+ * Which admin levels see an item. Super sees everything; an item with no `levels`
+ * is for every admin. This mirrors the backend's gates so the menu does not offer
+ * what the API would refuse — it is presentation, and the API remains the check.
+ */
+export const visibleTo = (item, level) =>
+  level === 'super' || !item.levels || item.levels.includes(level);
+
+/** Pages that exist but are not in the menu, so the header can still say where you are. */
+const EXTRA = [
+  { label: 'My account', path: '/admin/profile' },
+  { label: 'Role requests', path: '/admin/admin-management/role-requests', parent: '/admin/admin-management' },
 ];
 
 /** Every node, flattened, parents included. Built once at module load. */
@@ -134,7 +148,19 @@ export const nodeAt = (path) => NAV_FLAT.find((n) => n.path === path) ?? null;
  */
 export function trailFor(path) {
   const node = nodeAt(path);
-  if (!node) return [];
-  const parent = parentOf(path);
-  return parent ? [parent, node] : [node];
+  if (node) {
+    const parent = parentOf(path);
+    return parent ? [parent, node] : [node];
+  }
+  const extra = EXTRA.find((e) => e.path === path);
+  if (extra) {
+    const up = extra.parent ? nodeAt(extra.parent) : null;
+    return up ? [up, extra] : [extra];
+  }
+  // A detail page (…/creators/:id): the closest menu page, then "Details".
+  const owner = [...NAV_FLAT].sort((a, b) => b.path.length - a.path.length)
+    .find((n) => path.startsWith(`${n.path}/`));
+  if (!owner) return [];
+  const up = parentOf(owner.path);
+  return [...(up ? [up] : []), owner, { label: 'Details', path }];
 }

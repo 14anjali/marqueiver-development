@@ -47,7 +47,7 @@ export default function Protected({ children, allow, allowPendingPasswordChange 
   // Optional level restriction. Cosmetic on its own: the API refuses the data regardless.
   if (allow && admin?.adminLevel !== 'super' && !allow.includes(admin?.adminLevel)) {
     return (
-      <main className="min-h-dvh bg-bg grid place-items-center px-4">
+      <div className="py-16 grid place-items-center px-4">
         <div className="admin-panel max-w-sm text-center" role="alert">
           <h1 className="font-display font-extrabold text-xl text-ink">Access denied</h1>
           <p className="mt-2 text-sm text-muted">
@@ -58,7 +58,7 @@ export default function Protected({ children, allow, allowPendingPasswordChange 
             <button type="button" className="admin-btn-quiet" onClick={signOut}>Sign out</button>
           </div>
         </div>
-      </main>
+      </div>
     );
   }
 
