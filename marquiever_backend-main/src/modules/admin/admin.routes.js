@@ -10,6 +10,7 @@ import * as d from './dashboard.controller.js';
 import * as cm from './creatorManagement.controller.js';
 import * as bm from './brandManagement.controller.js';
 import * as vr from './verificationReview.controller.js';
+import * as cam from './campaignManagement.controller.js';
 import rateLimit from 'express-rate-limit';
 const router = Router();
 // Bootstrap is intentionally public but self-locking (only works when no admin exists).
@@ -117,6 +118,14 @@ router.get('/management/verifications', OPS, vr.listVerifications);
 router.get('/management/verifications/:id', OPS, vr.getVerification);
 router.get('/management/verifications/:id/documents/:index', OPS, vr.getDocument);
 router.post('/management/verifications/:id/decision', OPS, validate(vr.decisionSchema), vr.decideVerification);
+
+/* ── Campaign Management (Module 08) ─────────────────────────────────────────
+ * Read-only, Support and Super (approved matrix: Finance has no campaign access; Support receives no money).
+ * The one admin action, deciding a legacy `pending_review` campaign, stays on `/campaigns/:id/decide` above.
+ */
+router.get('/management/campaigns/summary', OPS, cam.getSummary);
+router.get('/management/campaigns', OPS, cam.listCampaigns);
+router.get('/management/campaigns/:id', OPS, cam.getCampaign);
 
 router.get('/audit', c.auditLog);
 router.get('/export/:kind', requireAdminLevel('finance'), c.exportData);

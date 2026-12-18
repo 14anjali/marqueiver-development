@@ -233,5 +233,15 @@ export const api = {
     return { blob: await res.blob(), type: res.headers.get('content-type') || '' };
   },
 
+  /* ── Campaign Management (Module 08). The decision is the platform's existing legacy approve/reject. ── */
+  campaignSummary: () => request('/api/admin/management/campaigns/summary'),
+  listCampaigns: (params = {}) => {
+    const q = new URLSearchParams(Object.entries(params).filter(([, v]) => v !== '' && v != null)).toString();
+    return requestWithMeta(`/api/admin/management/campaigns${q ? `?${q}` : ''}`);
+  },
+  getCampaign: (id) => request(`/api/admin/management/campaigns/${id}`),
+  decideCampaign: (id, decision, reason) =>
+    request(`/api/admin/campaigns/${id}/decide`, { method: 'POST', body: { decision, reason: reason || undefined } }),
+
   logout: () => request('/api/auth/logout', { method: 'POST' }),
 };
