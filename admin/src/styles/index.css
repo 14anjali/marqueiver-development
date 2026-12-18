@@ -169,8 +169,8 @@
     @apply relative shrink-0 px-4 py-3 text-[13.5px] font-semibold text-muted
            transition-colors hover:text-ink;
   }
-  .admin-tab[aria-selected='true'] { @apply text-brand-700; }
-  .admin-tab[aria-selected='true']::after {
+  .admin-tab[aria-selected='true'], .admin-tab[aria-current='page'] { @apply text-brand-700; }
+  .admin-tab[aria-selected='true']::after, .admin-tab[aria-current='page']::after {
     content: '';
     @apply absolute left-3 right-3 -bottom-px h-[2px] rounded-full bg-brand-600;
   }

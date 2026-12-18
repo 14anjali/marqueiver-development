@@ -15,6 +15,10 @@ import CreatorsPage from './pages/CreatorsPage';
 import CreatorDetailPage from './pages/CreatorDetailPage';
 import BrandsPage from './pages/BrandsPage';
 import BrandDetailPage from './pages/BrandDetailPage';
+import CollaborationsPage from './pages/CollaborationsPage';
+import ApplicationsPage from './pages/ApplicationsPage';
+import ApplicationDetailPage from './pages/ApplicationDetailPage';
+import CollaborationDetailPage from './pages/CollaborationDetailPage';
 import CampaignsPage from './pages/CampaignsPage';
 import CampaignDetailPage from './pages/CampaignDetailPage';
 import VerificationsPage from './pages/VerificationsPage';
@@ -23,7 +27,7 @@ import UsersPage from './pages/UsersPage';
 import UserDetailPage from './pages/UserDetailPage';
 
 /** Menu paths that have a real screen. Every other menu path gets the placeholder. */
-const BUILT = new Set(['/admin/dashboard', '/admin/users', '/admin/users/creators', '/admin/users/brands', '/admin/admin-management', '/admin/verifications', '/admin/campaigns']);
+const BUILT = new Set(['/admin/dashboard', '/admin/users', '/admin/users/creators', '/admin/users/brands', '/admin/admin-management', '/admin/verifications', '/admin/campaigns', '/admin/collaborations']);
 
 /**
  * The admin app's routes.
@@ -66,6 +70,10 @@ export default function App() {
             <Route path="/admin/verifications/:id" element={<Protected allow={['support']}><VerificationReviewPage /></Protected>} />
             <Route path="/admin/campaigns" element={<Protected allow={['support']}><CampaignsPage /></Protected>} />
             <Route path="/admin/campaigns/:id" element={<Protected allow={['support']}><CampaignDetailPage /></Protected>} />
+            <Route path="/admin/collaborations" element={<Protected allow={['support', 'finance']}><CollaborationsPage /></Protected>} />
+            <Route path="/admin/collaborations/applications" element={<Protected allow={['support']}><ApplicationsPage /></Protected>} />
+            <Route path="/admin/collaborations/applications/:id" element={<Protected allow={['support']}><ApplicationDetailPage /></Protected>} />
+            <Route path="/admin/collaborations/:id" element={<Protected allow={['support', 'finance']}><CollaborationDetailPage /></Protected>} />
             <Route path="/admin/profile" element={<ProfilePage />} />
             {/* Menu entries whose modules are not built yet: an honest "not built" page, not a bounce to login. */}
             {NAV_FLAT.filter((n) => !BUILT.has(n.path)).map((n) => (

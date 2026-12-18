@@ -1,15 +1,15 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import AppPage from '../components/AppPage';
-import CampaignBrief from '../components/campaign/CampaignBrief';
-import ApplicationForm from '../components/campaign/ApplicationForm';
+import AppPage from '../components/AppPage.jsx';
+import CampaignBrief from '../components/campaign/CampaignBrief.jsx';
+import ApplicationForm from '../components/campaign/ApplicationForm.jsx';
 import ApplicationStatus from '../components/campaign/ApplicationStatus.jsx';
 import CampaignClosure from '../components/campaign/CampaignClosure.jsx';
-import { StatusPill } from '../components/feedback';
-import { Check, X, ShieldCheck, ChevDown } from '../components/icons';
-import { api } from '../lib/api';
-import { useAuth } from '../lib/auth';
-import { useToast } from '../lib/ui-state';
+import { StatusPill } from '../components/feedback.jsx';
+import { Check, X, ShieldCheck, ChevDown } from '../components/icons.jsx';
+import { api } from '../lib/api.js';
+import { useAuth } from '../lib/auth.jsx';
+import { useToast } from '../lib/ui-state.jsx';
 
 /**
  * One campaign, in full, for the creator deciding whether to apply.

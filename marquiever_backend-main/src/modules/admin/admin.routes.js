@@ -11,6 +11,7 @@ import * as cm from './creatorManagement.controller.js';
 import * as bm from './brandManagement.controller.js';
 import * as vr from './verificationReview.controller.js';
 import * as cam from './campaignManagement.controller.js';
+import * as col from './collaboration.controller.js';
 import rateLimit from 'express-rate-limit';
 const router = Router();
 // Bootstrap is intentionally public but self-locking (only works when no admin exists).
@@ -126,6 +127,17 @@ router.post('/management/verifications/:id/decision', OPS, validate(vr.decisionS
 router.get('/management/campaigns/summary', OPS, cam.getSummary);
 router.get('/management/campaigns', OPS, cam.listCampaigns);
 router.get('/management/campaigns/:id', OPS, cam.getCampaign);
+
+/* ── Applications & Collaboration (Module 09) ────────────────────────────────
+ * Read-only. Applications: Support and Super. Collaborations: Support, Finance and Super (money is removed for Support
+ * inside the handler). No write route exists: accepting, reviewing, amending and cancelling stay with the brand and creator,
+ * and the one admin deal action (`POST /deals/:id/resolve`) stays Finance's, above.
+ */
+router.get('/management/collaboration-summary', MONEY_READ, col.getSummary);
+router.get('/management/applications', OPS, col.listApplications);
+router.get('/management/applications/:id', OPS, col.getApplication);
+router.get('/management/collaborations', MONEY_READ, col.listCollaborations);
+router.get('/management/collaborations/:id', MONEY_READ, col.getCollaboration);
 
 router.get('/audit', c.auditLog);
 router.get('/export/:kind', requireAdminLevel('finance'), c.exportData);

@@ -116,6 +116,7 @@ export const visibleTo = (item, level) =>
 const EXTRA = [
   { label: 'My account', path: '/admin/profile' },
   { label: 'Role requests', path: '/admin/admin-management/role-requests', parent: '/admin/admin-management' },
+  { label: 'Applications', path: '/admin/collaborations/applications', parent: '/admin/collaborations' },
 ];
 
 /** Every node, flattened, parents included. Built once at module load. */

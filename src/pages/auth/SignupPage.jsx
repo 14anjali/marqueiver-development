@@ -1,23 +1,23 @@
 import { useState, useEffect, useCallback, useMemo ,useRef} from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
-import { api } from '../../lib/api';
-import { useAuth } from '../../lib/auth';
-import { Spinner } from '../../lib/ui-state';
-import { AuthShell, AuthHeading, AuthSteps, BackButton } from '../../components/auth/AuthShell';
+import { api } from '../../lib/api.js';
+import { useAuth } from '../../lib/auth.jsx';
+import { Spinner } from '../../lib/ui-state.jsx';
+import { AuthShell, AuthHeading, AuthSteps, BackButton } from '../../components/auth/AuthShell.jsx';
 import {
   MethodButton, MethodUnavailable, AuthError, DevCodeNote, ReviewOtpNote, Field, OrDivider,
   WhatsAppMark, MailMark,
-} from '../../components/auth/AuthBits';
+} from '../../components/auth/AuthBits.jsx';
 import CustomDatePicker from "../../components/auth/CustomDatePicker.jsx";
 
-import { OtpInput, ResendTimer, OtpAttempts } from '../../components/auth/OtpInput';
-import { PolicyConsent, PolicyConsentSkeleton } from '../../components/auth/PolicyConsent';
-import { useOtpFlow, useAuthConfig, useGoogle } from '../../components/auth/useAuthFlow';
-import { Skeleton, SuccessMark } from '../../components/feedback';
-import { Modal } from '../../components/overlay';
-import { ChevRight } from '../../components/icons';
-import { authStep, stagger, rise, withReducedMotion, usePrefersReducedMotion } from '../../lib/motion';
+import { OtpInput, ResendTimer, OtpAttempts } from '../../components/auth/OtpInput.jsx';
+import { PolicyConsent, PolicyConsentSkeleton } from '../../components/auth/PolicyConsent.jsx';
+import { useOtpFlow, useAuthConfig, useGoogle } from '../../components/auth/useAuthFlow.js';
+import { Skeleton, SuccessMark } from '../../components/feedback.jsx';
+import { Modal } from '../../components/overlay.jsx';
+import { ChevRight } from '../../components/icons.jsx';
+import { authStep, stagger, rise, withReducedMotion, usePrefersReducedMotion } from '../../lib/motion.js';
 
 /**
  * Signup.

@@ -243,5 +243,18 @@ export const api = {
   decideCampaign: (id, decision, reason) =>
     request(`/api/admin/campaigns/${id}/decide`, { method: 'POST', body: { decision, reason: reason || undefined } }),
 
+  /* ── Applications & Collaboration (Module 09), read-only ── */
+  collaborationSummary: () => request('/api/admin/management/collaboration-summary'),
+  listApplications: (params = {}) => {
+    const q = new URLSearchParams(Object.entries(params).filter(([, v]) => v !== '' && v != null)).toString();
+    return requestWithMeta(`/api/admin/management/applications${q ? `?${q}` : ''}`);
+  },
+  getApplication: (id) => request(`/api/admin/management/applications/${id}`),
+  listCollaborations: (params = {}) => {
+    const q = new URLSearchParams(Object.entries(params).filter(([, v]) => v !== '' && v != null)).toString();
+    return requestWithMeta(`/api/admin/management/collaborations${q ? `?${q}` : ''}`);
+  },
+  getCollaboration: (id) => request(`/api/admin/management/collaborations/${id}`),
+
   logout: () => request('/api/auth/logout', { method: 'POST' }),
 };

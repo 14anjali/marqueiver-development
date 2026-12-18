@@ -57,32 +57,34 @@ export default function AdminSidebar({ onNavigate, onClose }) {
   return (
     <div className="flex h-full flex-col bg-white">
       {/* ── Branding ───────────────────────────────────────────────────── */}
-      <div className="flex items-center justify-between gap-2 px-5 h-16 shrink-0 border-b border-line">
-        <Link
-          to="/admin/dashboard"
-          onClick={onNavigate}
-          className="block leading-none"
-        >
-          <span className="block font-display font-extrabold text-[15px] tracking-[0.14em] uppercase">
-            <span className="admin-wordmark">Marqueiver</span>
-          </span>
-          <span className="block text-[11px] font-semibold text-muted mt-1">
-            Admin Panel
-          </span>
-        </Link>
+   <div className="flex items-center justify-between gap-2 px-5 h-[65px] shrink-0 border-b border-line">
+  <Link
+    to="/admin/dashboard"
+    onClick={onNavigate}
+    className="flex flex-col justify-center"
+  >
+    <img
+      src="/MQ-logo.png"
+      alt="Marqueiver"
+      className="h-15 w-auto max-w-[170px] object-contain object-left"
+    />
 
-        {/* Only in the drawer. The rail has nothing to close. */}
-        {onClose && (
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close navigation"
-            className="lg:hidden -mr-2 p-2 text-muted hover:text-ink rounded-xl2"
-          >
-            <IconClose />
-          </button>
-        )}
-      </div>
+    {/* <span className="text-xs font-semibold text-muted mt-1.5">
+      Admin Panel
+    </span> */}
+  </Link>
+
+  {onClose && (
+    <button
+      type="button"
+      onClick={onClose}
+      aria-label="Close navigation"
+      className="lg:hidden -mr-2 p-2 text-muted hover:text-ink rounded-xl2"
+    >
+      <IconClose />
+    </button>
+  )}
+</div>
 
       {/* ── Items ──────────────────────────────────────────────────────── */}
       <nav
