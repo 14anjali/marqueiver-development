@@ -12,6 +12,7 @@ import * as bm from './brandManagement.controller.js';
 import * as vr from './verificationReview.controller.js';
 import * as cam from './campaignManagement.controller.js';
 import * as col from './collaboration.controller.js';
+import * as fin from './financeManagement.controller.js';
 import rateLimit from 'express-rate-limit';
 const router = Router();
 // Bootstrap is intentionally public but self-locking (only works when no admin exists).
@@ -138,6 +139,18 @@ router.get('/management/applications', OPS, col.listApplications);
 router.get('/management/applications/:id', OPS, col.getApplication);
 router.get('/management/collaborations', MONEY_READ, col.listCollaborations);
 router.get('/management/collaborations/:id', MONEY_READ, col.getCollaboration);
+
+/* ── Finance & Payments (Module 10) ───────────────────────────────────────────
+ * Finance and Super only: Support has no route here. Read-only, because the platform has no admin-initiated
+ * refund or payout to expose. Gateway payloads are never returned and payout destinations are masked.
+ */
+const FIN = requireAdminLevel('finance');
+router.get('/management/finance/overview', FIN, fin.getOverview);
+router.get('/management/finance/revenue', FIN, fin.getRevenue);
+router.get('/management/finance/transactions', FIN, fin.listTransactions);
+router.get('/management/finance/transactions/:id', FIN, fin.getTransaction);
+router.get('/management/finance/payouts', FIN, fin.listPayouts);
+router.get('/management/finance/payouts/:id', FIN, fin.getPayout);
 
 router.get('/audit', c.auditLog);
 router.get('/export/:kind', requireAdminLevel('finance'), c.exportData);

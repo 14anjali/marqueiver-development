@@ -19,6 +19,12 @@ import CollaborationsPage from './pages/CollaborationsPage';
 import ApplicationsPage from './pages/ApplicationsPage';
 import ApplicationDetailPage from './pages/ApplicationDetailPage';
 import CollaborationDetailPage from './pages/CollaborationDetailPage';
+import FinancePage from './pages/FinancePage';
+import TransactionsPage from './pages/TransactionsPage';
+import TransactionDetailPage from './pages/TransactionDetailPage';
+import PayoutsPage from './pages/PayoutsPage.jsx';
+import PayoutDetailPage from './pages/PayoutDetailPage';
+import RevenuePage from './pages/RevenuePage';
 import CampaignsPage from './pages/CampaignsPage';
 import CampaignDetailPage from './pages/CampaignDetailPage';
 import VerificationsPage from './pages/VerificationsPage';
@@ -27,7 +33,7 @@ import UsersPage from './pages/UsersPage';
 import UserDetailPage from './pages/UserDetailPage';
 
 /** Menu paths that have a real screen. Every other menu path gets the placeholder. */
-const BUILT = new Set(['/admin/dashboard', '/admin/users', '/admin/users/creators', '/admin/users/brands', '/admin/admin-management', '/admin/verifications', '/admin/campaigns', '/admin/collaborations']);
+const BUILT = new Set(['/admin/dashboard', '/admin/users', '/admin/users/creators', '/admin/users/brands', '/admin/admin-management', '/admin/verifications', '/admin/campaigns', '/admin/collaborations', '/admin/finance', '/admin/finance/transactions', '/admin/finance/payouts', '/admin/finance/revenue']);
 
 /**
  * The admin app's routes.
@@ -74,6 +80,12 @@ export default function App() {
             <Route path="/admin/collaborations/applications" element={<Protected allow={['support']}><ApplicationsPage /></Protected>} />
             <Route path="/admin/collaborations/applications/:id" element={<Protected allow={['support']}><ApplicationDetailPage /></Protected>} />
             <Route path="/admin/collaborations/:id" element={<Protected allow={['support', 'finance']}><CollaborationDetailPage /></Protected>} />
+            <Route path="/admin/finance" element={<Protected allow={['finance']}><FinancePage /></Protected>} />
+            <Route path="/admin/finance/transactions" element={<Protected allow={['finance']}><TransactionsPage /></Protected>} />
+            <Route path="/admin/finance/transactions/:id" element={<Protected allow={['finance']}><TransactionDetailPage /></Protected>} />
+            <Route path="/admin/finance/payouts" element={<Protected allow={['finance']}><PayoutsPage /></Protected>} />
+            <Route path="/admin/finance/payouts/:id" element={<Protected allow={['finance']}><PayoutDetailPage /></Protected>} />
+            <Route path="/admin/finance/revenue" element={<Protected allow={['finance']}><RevenuePage /></Protected>} />
             <Route path="/admin/profile" element={<ProfilePage />} />
             {/* Menu entries whose modules are not built yet: an honest "not built" page, not a bounce to login. */}
             {NAV_FLAT.filter((n) => !BUILT.has(n.path)).map((n) => (

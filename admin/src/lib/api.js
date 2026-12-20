@@ -256,5 +256,13 @@ export const api = {
   },
   getCollaboration: (id) => request(`/api/admin/management/collaborations/${id}`),
 
+  /* ── Finance & Payments (Module 10), read-only ── */
+  financeOverview: (params = {}) => { const q = new URLSearchParams(Object.entries(params).filter(([, v]) => v !== '' && v != null)).toString(); return request(`/api/admin/management/finance/overview${q ? `?${q}` : ''}`); },
+  financeRevenue: (params = {}) => { const q = new URLSearchParams(Object.entries(params).filter(([, v]) => v !== '' && v != null)).toString(); return request(`/api/admin/management/finance/revenue${q ? `?${q}` : ''}`); },
+  listTransactions: (params = {}) => { const q = new URLSearchParams(Object.entries(params).filter(([, v]) => v !== '' && v != null)).toString(); return requestWithMeta(`/api/admin/management/finance/transactions${q ? `?${q}` : ''}`); },
+  getTransaction: (id) => request(`/api/admin/management/finance/transactions/${id}`),
+  listPayouts: (params = {}) => { const q = new URLSearchParams(Object.entries(params).filter(([, v]) => v !== '' && v != null)).toString(); return requestWithMeta(`/api/admin/management/finance/payouts${q ? `?${q}` : ''}`); },
+  getPayout: (id) => request(`/api/admin/management/finance/payouts/${id}`),
+
   logout: () => request('/api/auth/logout', { method: 'POST' }),
 };
