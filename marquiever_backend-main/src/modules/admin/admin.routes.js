@@ -13,6 +13,7 @@ import * as vr from './verificationReview.controller.js';
 import * as cam from './campaignManagement.controller.js';
 import * as col from './collaboration.controller.js';
 import * as fin from './financeManagement.controller.js';
+import * as sup from './supportManagement.controller.js';
 import rateLimit from 'express-rate-limit';
 const router = Router();
 // Bootstrap is intentionally public but self-locking (only works when no admin exists).
@@ -154,4 +155,22 @@ router.get('/management/finance/payouts/:id', FIN, fin.getPayout);
 
 router.get('/audit', c.auditLog);
 router.get('/export/:kind', requireAdminLevel('finance'), c.exportData);
+/* ── Support & Ticket Management (Module 11) ─────────────────────────────────
+ * Support and Finance both enter; what each may see and do is decided inside the
+ * controller (Finance: only tickets currently with Finance, notes and return only).
+ * Public replies, status, priority and assignment are Support/Super routes outright.
+ */
+const TICKETS = requireAdminLevel('support', 'finance');
+router.get('/management/support/summary', TICKETS, sup.getSummary);
+router.get('/management/support/tickets', TICKETS, sup.listTickets);
+router.get('/management/support/assignable', OPS, sup.listAssignable);
+router.get('/management/support/tickets/:id', TICKETS, sup.getTicket);
+router.post('/management/support/tickets/:id/reply', OPS, validate(sup.replySchema), sup.reply);
+router.post('/management/support/tickets/:id/notes', TICKETS, validate(sup.noteSchema), sup.addNote);
+router.post('/management/support/tickets/:id/assign', OPS, validate(sup.assignSchema), sup.assign);
+router.post('/management/support/tickets/:id/handoff-finance', OPS, validate(sup.handoffSchema), sup.handoffFinance);
+router.post('/management/support/tickets/:id/return-to-support', requireAdminLevel('finance'), validate(sup.returnSchema), sup.returnToSupport);
+router.post('/management/support/tickets/:id/status', OPS, validate(sup.statusSchema), sup.changeStatus);
+router.post('/management/support/tickets/:id/priority', OPS, validate(sup.prioritySchema), sup.changePriority);
+
 export default router;
