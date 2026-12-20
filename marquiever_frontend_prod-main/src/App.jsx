@@ -38,6 +38,9 @@ import AnalyticsPage from './pages/AnalyticsPage';
 import EarningsPage from './pages/EarningsPage';
 import SavedCreatorsPage from './pages/SavedCreatorsPage';
 import VerificationsPage from './pages/VerificationsPage';
+import SupportPage from './pages/SupportPage';
+import SupportNewPage from './pages/SupportNewPage';
+import SupportTicketPage from './pages/SupportTicketPage';
 import AdminDashboard from './pages/admin/AdminDashboard';
 import AdminVerifications from './pages/admin/AdminVerifications';
 import AdminDeals from './pages/admin/AdminDeals';
@@ -222,6 +225,10 @@ export default function App() {
             <Route path="/deals/:id" element={<Ready><DealDetailPage /></Ready>} />
             <Route path="/messages" element={<Ready><MessagesPage /></Ready>} />
             <Route path="/notifications" element={<Ready><NotificationsPage /></Ready>} />
+            {/* Customer support tickets. Creator/brand only — an admin works tickets in the Admin Panel. */}
+            <Route path="/support" element={<RoleRoute allow={['creator', 'brand']}><SupportPage /></RoleRoute>} />
+            <Route path="/support/new" element={<RoleRoute allow={['creator', 'brand']}><SupportNewPage /></RoleRoute>} />
+            <Route path="/support/:id" element={<RoleRoute allow={['creator', 'brand']}><SupportTicketPage /></RoleRoute>} />
             {/* Profile and verifications stay on Protected: they are where a user
                 fixes the very things Ready blocks on. */}
             <Route path="/profile" element={<Protected><ProfilePage /></Protected>} />

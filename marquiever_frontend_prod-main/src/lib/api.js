@@ -455,6 +455,14 @@ export const api = {
   contactSupport: (payload) =>
     req('/api/support/contact', { method: 'POST', body: payload, noAuth: true }),
 
+  /* ── Support tickets (signed-in creator / brand) ───────────────────────────
+   * The backend answers only for the caller's own tickets and never returns
+   * internal notes, the assignee or the team. */
+  createTicket: (payload) => req('/api/tickets', { method: 'POST', body: payload }),
+  myTickets: (page = 1) => req(`/api/tickets?page=${page}`),
+  myTicket: (id) => req(`/api/tickets/${id}`),
+  replyTicket: (id, body) => req(`/api/tickets/${id}/reply`, { method: 'POST', body: { body } }),
+
   // Policy 24 — versioned policy acceptance.
   // `role` narrows the list to the policies that bind that role, so a Creator is
   // never shown the Brand Policy as something they must accept.

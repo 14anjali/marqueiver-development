@@ -1,4 +1,3 @@
-
 import { useState, useEffect } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { Logo } from './ui';
@@ -208,6 +207,14 @@ export default function AppShell({ children }) {
                       My Deals
                     </Link>
 
+                    <Link
+                      to="/support"
+                      className="block px-4 py-2 text-sm text-ink hover:bg-bg"
+                      onClick={() => setMenu(false)}
+                    >
+                      Help &amp; Support
+                    </Link>
+
                     <div className="border-t border-line my-1" />
 
                     <button
@@ -279,6 +286,14 @@ export default function AppShell({ children }) {
                   className="px-3 py-2.5 rounded-lg text-sm font-medium text-ink hover:bg-bg"
                 >
                   Notifications
+                </Link>
+
+                <Link
+                  to="/support"
+                  onClick={() => setMobileOpen(false)}
+                  className="px-3 py-2.5 rounded-lg text-sm font-medium text-ink hover:bg-bg"
+                >
+                  Help &amp; Support
                 </Link>
 
                 <button

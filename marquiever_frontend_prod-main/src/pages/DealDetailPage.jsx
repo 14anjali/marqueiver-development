@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { useParams, useNavigate, Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import AppShell from '../components/AppShell';
 import NegotiationPanel from '../components/deals/NegotiationPanel';
@@ -370,6 +370,13 @@ export default function DealDetailPage() {
               Cancel collaboration
             </button>
           )}
+          {/* Raising a ticket changes nothing on the collaboration; it only asks support. */}
+          <Link
+            to={`/support/new?category=collaboration&deal=${deal._id ?? deal.id}`}
+            className="text-sm font-medium text-muted hover:text-brand-600 transition-colors focusable px-2 py-1"
+          >
+            Need help? Raise a ticket
+          </Link>
         </div>
 
         <motion.div

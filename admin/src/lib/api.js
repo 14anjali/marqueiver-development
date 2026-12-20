@@ -256,6 +256,13 @@ export const api = {
   },
   getCollaboration: (id) => request(`/api/admin/management/collaborations/${id}`),
 
+  /* ── Support & Ticket Management (Module 11) ── */
+  supportSummary: (params = {}) => { const q = new URLSearchParams(Object.entries(params).filter(([, v]) => v !== '' && v != null)).toString(); return request(`/api/admin/management/support/summary${q ? `?${q}` : ''}`); },
+  listSupportTickets: (params = {}) => { const q = new URLSearchParams(Object.entries(params).filter(([, v]) => v !== '' && v != null)).toString(); return requestWithMeta(`/api/admin/management/support/tickets${q ? `?${q}` : ''}`); },
+  getSupportTicket: (id) => request(`/api/admin/management/support/tickets/${id}`),
+  supportAssignable: () => request('/api/admin/management/support/assignable'),
+  ticketAction: (id, action, body) => request(`/api/admin/management/support/tickets/${id}/${action}`, { method: 'POST', body }),
+
   /* ── Finance & Payments (Module 10), read-only ── */
   financeOverview: (params = {}) => { const q = new URLSearchParams(Object.entries(params).filter(([, v]) => v !== '' && v != null)).toString(); return request(`/api/admin/management/finance/overview${q ? `?${q}` : ''}`); },
   financeRevenue: (params = {}) => { const q = new URLSearchParams(Object.entries(params).filter(([, v]) => v !== '' && v != null)).toString(); return request(`/api/admin/management/finance/revenue${q ? `?${q}` : ''}`); },

@@ -75,6 +75,10 @@ export const IconMessages = (p) => (
   <Svg {...p}><path d="M20 12.5a7.5 7.5 0 0 1-7.5 7.5 8 8 0 0 1-3.2-.65L4.5 21l1.15-4.3A7.5 7.5 0 0 1 12.5 5 7.5 7.5 0 0 1 20 12.5Z" /></Svg>
 );
 
+export const IconSupport = (p) => (
+  <Svg {...p}><path d="M4 12a8 8 0 0 1 16 0" /><rect x="3" y="12" width="4" height="6" rx="1.5" /><rect x="17" y="12" width="4" height="6" rx="1.5" /><path d="M19 18c0 1.7-1.8 3-4.5 3H12" /></Svg>
+);
+
 export const IconFlag = (p) => (
   <Svg {...p}><path d="M5 21V4.5" /><path d="M5 5h9.5l-1.2 3L14.5 11H5" /></Svg>
 );

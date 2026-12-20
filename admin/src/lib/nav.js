@@ -3,7 +3,7 @@ import {
   IconCollaborations, IconVerifications, IconReviews, IconMessages, IconFlag,
   IconDisputes, IconFinance, IconWallet, IconTransactions, IconPayouts,
   IconRevenue, IconBell, IconPlatform, IconFaq, IconBlog, IconAdminTeam,
-  IconAudit,
+  IconAudit, IconSupport,
 } from '../components/icons';
 
 /**
@@ -72,6 +72,7 @@ export const NAV = [
     ],
   },
 
+  { label: 'Support', path: '/admin/support', levels: ['support', 'finance'], icon: IconSupport },
   { label: 'Disputes', path: '/admin/disputes', levels: ['support', 'finance'], icon: IconDisputes },
 
   {

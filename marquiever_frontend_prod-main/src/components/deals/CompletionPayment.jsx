@@ -221,7 +221,7 @@ export default function CompletionPayment({ dealId, role, state, onUpdated }) {
               ways to do the same thing, one of them without the explanation.
             */
             balanceTxn?.status === 'failed' ? (
-              <PaymentFailure onRetry={payBalance} busy={busy === 'pay'} amount={data.balance.amount} />
+              <PaymentFailure onRetry={payBalance} busy={busy === 'pay'} amount={data.balance.amount} dealId={dealId} />
             ) : (
               <button type="button" onClick={payBalance} disabled={busy === 'pay'}
                 className="btn-money w-full sm:w-auto justify-center">
@@ -381,7 +381,7 @@ function Track({ title, subtitle, state, map, attempt }) {
  * So the detail check is written as what it actually is: the thing to check is
  * at their bank, not here.
  */
-function PaymentFailure({ onRetry, busy, amount }) {
+function PaymentFailure({ onRetry, busy, amount, dealId }) {
   return (
     <div className="mt-3 rounded-xl2 border border-rose-100 bg-rose-50/60 p-3.5">
       <p className="text-[13px] font-medium text-ink">That payment did not go through</p>
@@ -397,9 +397,9 @@ function PaymentFailure({ onRetry, busy, amount }) {
             ? <><Spinner className="w-3.5 h-3.5" /> Opening checkout…</>
             : <>Try again <Money amount={amount} className="!text-inherit !text-xs" /></>}
         </button>
-        <a href="mailto:support@marqueiver.com" className="btn-ghost !py-1.5 !px-3 !text-xs">
-          Contact support
-        </a>
+        <Link to={`/support/new?category=payment&deal=${dealId}`} className="btn-ghost !py-1.5 !px-3 !text-xs">
+          Raise a support ticket
+        </Link>
       </div>
     </div>
   );
@@ -485,6 +485,9 @@ function PayoutFailure({ payout, onRetry, busy, dealId, state }) {
         <a href="mailto:support@marqueiver.com" className="btn-ghost !py-1.5 !px-3 !text-xs">
           Contact support
         </a>
+        <Link to={`/support/new?category=payment&deal=${dealId}`} className="btn-ghost !py-1.5 !px-3 !text-xs">
+          Raise a support ticket
+        </Link>
       </div>
     </div>
   );
