@@ -14,6 +14,7 @@ import * as cam from './campaignManagement.controller.js';
 import * as col from './collaboration.controller.js';
 import * as fin from './financeManagement.controller.js';
 import * as sup from './supportManagement.controller.js';
+import * as dsp from './disputeManagement.controller.js';
 import rateLimit from 'express-rate-limit';
 const router = Router();
 // Bootstrap is intentionally public but self-locking (only works when no admin exists).
@@ -172,5 +173,20 @@ router.post('/management/support/tickets/:id/handoff-finance', OPS, validate(sup
 router.post('/management/support/tickets/:id/return-to-support', requireAdminLevel('finance'), validate(sup.returnSchema), sup.returnToSupport);
 router.post('/management/support/tickets/:id/status', OPS, validate(sup.statusSchema), sup.changeStatus);
 router.post('/management/support/tickets/:id/priority', OPS, validate(sup.prioritySchema), sup.changePriority);
+
+/* ── Disputes management (Module 12) ─────────────────────────────────────────
+ * Support and Finance both enter; the controller scopes Finance to disputes currently
+ * with Finance. Stage moves, assignment and referral are Support/Super routes outright.
+ * Recording a determination (escrow) stays on the existing POST /disputes/:id/decide. */
+const DISPUTES = requireAdminLevel('support', 'finance');
+router.get('/management/disputes/summary', DISPUTES, dsp.getSummary);
+router.get('/management/disputes/assignable', OPS, dsp.listAssignable);
+router.get('/management/disputes', DISPUTES, dsp.listDisputes);
+router.get('/management/disputes/:id', DISPUTES, dsp.getDispute);
+router.post('/management/disputes/:id/notes', DISPUTES, validate(dsp.noteSchema), dsp.addNote);
+router.post('/management/disputes/:id/assign', OPS, validate(dsp.assignSchema), dsp.assign);
+router.post('/management/disputes/:id/refer-finance', OPS, validate(dsp.referSchema), dsp.referToFinance);
+router.post('/management/disputes/:id/return-to-support', requireAdminLevel('finance'), validate(dsp.returnSchema), dsp.returnToSupport);
+router.post('/management/disputes/:id/advance', OPS, validate(dsp.advanceSchema), dsp.advance);
 
 export default router;

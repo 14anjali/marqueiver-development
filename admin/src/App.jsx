@@ -25,6 +25,8 @@ import TransactionDetailPage from './pages/TransactionDetailPage';
 import PayoutsPage from './pages/PayoutsPage';
 import PayoutDetailPage from './pages/PayoutDetailPage';
 import RevenuePage from './pages/RevenuePage';
+import DisputesPage from './pages/DisputesPage';
+import DisputeDetailPage from './pages/DisputeDetailPage';
 import SupportPage from './pages/SupportPage';
 import SupportTicketPage from './pages/SupportTicketPage';
 import CampaignsPage from './pages/CampaignsPage';
@@ -35,7 +37,7 @@ import UsersPage from './pages/UsersPage';
 import UserDetailPage from './pages/UserDetailPage';
 
 /** Menu paths that have a real screen. Every other menu path gets the placeholder. */
-const BUILT = new Set(['/admin/dashboard', '/admin/users', '/admin/users/creators', '/admin/users/brands', '/admin/admin-management', '/admin/verifications', '/admin/campaigns', '/admin/collaborations', '/admin/finance', '/admin/finance/transactions', '/admin/finance/payouts', '/admin/finance/revenue', '/admin/support']);
+const BUILT = new Set(['/admin/dashboard', '/admin/users', '/admin/users/creators', '/admin/users/brands', '/admin/admin-management', '/admin/verifications', '/admin/campaigns', '/admin/collaborations', '/admin/finance', '/admin/finance/transactions', '/admin/finance/payouts', '/admin/finance/revenue', '/admin/support', '/admin/disputes']);
 
 /**
  * The admin app's routes.
@@ -85,6 +87,8 @@ export default function App() {
             <Route path="/admin/finance" element={<Protected allow={['finance']}><FinancePage /></Protected>} />
             <Route path="/admin/finance/transactions" element={<Protected allow={['finance']}><TransactionsPage /></Protected>} />
             <Route path="/admin/finance/transactions/:id" element={<Protected allow={['finance']}><TransactionDetailPage /></Protected>} />
+            <Route path="/admin/disputes" element={<Protected allow={['support', 'finance']}><DisputesPage /></Protected>} />
+            <Route path="/admin/disputes/:id" element={<Protected allow={['support', 'finance']}><DisputeDetailPage /></Protected>} />
             <Route path="/admin/support" element={<Protected allow={['support', 'finance']}><SupportPage /></Protected>} />
             <Route path="/admin/support/:id" element={<Protected allow={['support', 'finance']}><SupportTicketPage /></Protected>} />
             <Route path="/admin/finance/payouts" element={<Protected allow={['finance']}><PayoutsPage /></Protected>} />

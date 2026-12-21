@@ -191,6 +191,39 @@ const disputeSchema = new Schema({
         internalNote: { type: String, default: '', maxlength: 5000 },
     },
 
+    /**
+     * Admin-side working state (Module 12). Nothing here is ever shown to the
+     * parties: `publicDispute` in disputes.service.js is a whitelist, so these
+     * fields stay invisible to customers until someone adds them there.
+     */
+    assignedTeam: { type: String, enum: ['support', 'finance'], default: 'support', index: true },
+    assignedTo: { type: Schema.Types.ObjectId, ref: 'User', default: null, index: true },
+    /** Who held it before Finance, so "return to support" lands with the same person. */
+    referral: { fromAssignee: { type: Schema.Types.ObjectId, ref: 'User' }, at: Date, by: { type: Schema.Types.ObjectId, ref: 'User' } },
+    /** Private notes. `kind: 'outcome'` is an investigation outcome — a note, not a determination. */
+    adminNotes: {
+        type: [new Schema({
+            kind: { type: String, enum: ['note', 'outcome'], default: 'note' },
+            author: { type: Schema.Types.ObjectId, ref: 'User', required: true },
+            authorLevel: { type: String, enum: ['super', 'support', 'finance'] },
+            body: { type: String, required: true, maxlength: 4000 },
+            requestId: { type: String, maxlength: 64 },
+            at: { type: Date, default: Date.now },
+        })],
+        default: [],
+    },
+    /** Admin actions on the case. Stage moves stay in `stages`. */
+    adminActivity: {
+        type: [new Schema({
+            action: { type: String, enum: ['assigned', 'unassigned', 'referred_finance', 'returned_to_support', 'note', 'outcome_note'], required: true },
+            by: { type: Schema.Types.ObjectId, ref: 'User' },
+            byLevel: { type: String },
+            from: { type: String }, to: { type: String }, note: { type: String },
+            at: { type: Date, default: Date.now },
+        })],
+        default: [],
+    },
+
     settledAt: Date,
     closedAt: Date,
 }, { timestamps: true });

@@ -263,6 +263,13 @@ export const api = {
   supportAssignable: () => request('/api/admin/management/support/assignable'),
   ticketAction: (id, action, body) => request(`/api/admin/management/support/tickets/${id}/${action}`, { method: 'POST', body }),
 
+  /* ── Disputes management (Module 12) ── */
+  disputeSummary: (params = {}) => { const q = new URLSearchParams(Object.entries(params).filter(([, v]) => v !== '' && v != null)).toString(); return request(`/api/admin/management/disputes/summary${q ? `?${q}` : ''}`); },
+  listDisputeCases: (params = {}) => { const q = new URLSearchParams(Object.entries(params).filter(([, v]) => v !== '' && v != null)).toString(); return requestWithMeta(`/api/admin/management/disputes${q ? `?${q}` : ''}`); },
+  getDisputeCase: (id) => request(`/api/admin/management/disputes/${id}`),
+  disputeAssignable: () => request('/api/admin/management/disputes/assignable'),
+  disputeAction: (id, action, body) => request(`/api/admin/management/disputes/${id}/${action}`, { method: 'POST', body }),
+
   /* ── Finance & Payments (Module 10), read-only ── */
   financeOverview: (params = {}) => { const q = new URLSearchParams(Object.entries(params).filter(([, v]) => v !== '' && v != null)).toString(); return request(`/api/admin/management/finance/overview${q ? `?${q}` : ''}`); },
   financeRevenue: (params = {}) => { const q = new URLSearchParams(Object.entries(params).filter(([, v]) => v !== '' && v != null)).toString(); return request(`/api/admin/management/finance/revenue${q ? `?${q}` : ''}`); },
